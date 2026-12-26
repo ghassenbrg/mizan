@@ -5,10 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
-import 'package:local_auth/local_auth.dart';
 import 'package:timezone/timezone.dart' as tz;
 import '../controller.dart';
-import '../main.dart' show zoneFor, currencyFor;
 import '../data/import.dart';
 import '../data/store.dart';
 import '../domain/models.dart';
@@ -29,6 +27,7 @@ const green = Color(0xff006442),
     ink = Color(0xff092d22),
     gold = Color(0xffe9b75f),
     mint = Color(0xffe2f3ea);
+const version = '1.0.0';
 const pad = SizedBox(height: 16);
 const small = SizedBox(height: 8);
 const figures = [FontFeature.tabularFigures()];
@@ -57,26 +56,37 @@ class _Shell extends State<Shell> {
   String filter = '1Y';
   bool lunar = false, listMode = false;
   late String month = date;
-  String tr(String key) {
-    final index = const ['fr', 'ar', 'ja'].indexOf(p.lang);
-    return index < 0 ? key : translations[key]?[index] ?? key;
-  }
+  String tr(String key, [List<Object?> args = const []]) =>
+      localize(p.lang, key, args);
 
-  String get school => '${rules.school}${rules.custom ? " · customised" : ""}';
+  /// An engine or validation message as a sentence in the user's language.
+  String issue(String raw) => explain(p.lang, raw, short);
+
+  String get school =>
+      '${tr(rules.school)}${rules.custom ? " · ${tr("customised")}" : ""}';
   String money(Q? value, [String? unit]) {
     if (value == null) return '—';
     if (p.masked) return '••••';
     final u = unit ?? base;
     final parts = decimal(value, digits(u)).split('.');
+    // French groups with a narrow space and uses a decimal comma.
+    final french = p.lang == 'fr';
     final main = parts.first.replaceAllMapped(
       RegExp(r'\B(?=(\d{3})+(?!\d))'),
-      (_) => ',',
+      (_) => french ? '\u202f' : ',',
     );
-    return '\u2066$main${parts.length > 1 ? ".${parts.last}" : ""} $u\u2069';
+    return '\u2066$main${parts.length > 1 ? "${french ? "," : "."}${parts.last}" : ""}\u00a0$u\u2069';
   }
 
-  String both(String d) =>
-      '${DateFormat.yMMMd(p.lang).format(civil(d))}  ·  ${hijriLabel(d, rules)}';
+  /// Keeps a rate or a counter in reading order inside right-to-left text.
+  String ltr(String s) => '\u2066$s\u2069';
+  String short(String d) => DateFormat.yMMMd(p.lang).format(civil(d));
+  String lunarText(String d, [Rules? r]) {
+    final h = hijri(d, r ?? rules);
+    return '${h.hDay} ${hijriMonth(p.lang, h.hMonth)} ${h.hYear}';
+  }
+
+  String both(String d) => '${short(d)}  ·  ${lunarText(d)}';
   void toast(String text) {
     if (mounted) {
       ScaffoldMessenger.of(context)
@@ -107,19 +117,45 @@ class _Shell extends State<Shell> {
     try {
       await fn();
     } on FormatException catch (e) {
-      await problem(e.message);
+      await problem(issue(e.message));
+    } on StateError {
+      await problem(
+        tr('Something else was saved first. Close this page and try again.'),
+      );
     } catch (_) {
       await problem(
-        'Could not complete this action. Check your inputs or device permissions.',
+        tr('That did not work. Check what you entered and try again.'),
       );
     }
   }
 
-  Future<bool> confirm(String title, String message, {String? action}) async =>
+  /// Covers the screen while a slow step such as a download runs.
+  Future<T> wait<T>(Future<T> work) async {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const PopScope(
+        canPop: false,
+        child: Center(child: CircularProgressIndicator()),
+      ),
+    );
+    try {
+      return await work;
+    } finally {
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+    }
+  }
+
+  Future<bool> confirm(
+    String title,
+    String message, {
+    String? action,
+    bool danger = false,
+  }) async =>
       await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text(title),
+          title: Text(tr(title)),
           content: SingleChildScrollView(child: Text(message)),
           actions: [
             TextButton(
@@ -127,6 +163,12 @@ class _Shell extends State<Shell> {
               child: Text(t.cancel),
             ),
             FilledButton(
+              style: danger
+                  ? FilledButton.styleFrom(
+                      backgroundColor: colors.error,
+                      foregroundColor: colors.onError,
+                    )
+                  : null,
               onPressed: () => Navigator.pop(ctx, true),
               child: Text(tr(action ?? t.save)),
             ),
@@ -198,9 +240,83 @@ class _Shell extends State<Shell> {
     }
   }
 
+  /// A searchable list for long sets such as currencies and time zones.
+  Future<String?> choose(
+    String title,
+    Iterable<String> options, {
+    String current = '',
+    String Function(String)? display,
+  }) async {
+    var query = '';
+    String? picked;
+    final all = options.toList();
+    String text(String s) => display?.call(s) ?? s;
+    await page(title, (u) {
+      final words = query.toLowerCase();
+      final shown = all
+          .where((s) => '$s ${text(s)}'.toLowerCase().contains(words))
+          .take(80)
+          .toList();
+      return [
+        TextField(
+          autocorrect: false,
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search),
+            hintText: tr('Search'),
+          ),
+          onChanged: (s) => u(() => query = s.trim()),
+        ),
+        pad,
+        if (shown.isEmpty)
+          hint('No match')
+        else
+          group([
+            for (final s in shown)
+              row(
+                text(s),
+                selected: s == current,
+                tap: () {
+                  picked = s;
+                  close();
+                },
+              ),
+          ]),
+      ];
+    }, sheet: true);
+    return picked;
+  }
+
+  String currencyName(String code) {
+    final symbol = NumberFormat.simpleCurrency(name: code).currencySymbol;
+    return symbol == code ? code : '$code · $symbol';
+  }
+
+  Future<String?> chooseCurrency(String current) => choose(
+    'Currency',
+    {current, base, 'EUR', 'USD', ...currencyCodes},
+    current: current,
+    display: currencyName,
+  );
+  String zoneName(String id) {
+    final minutes = tz.TZDateTime.now(
+      tz.getLocation(id),
+    ).timeZoneOffset.inMinutes;
+    final clock =
+        '${minutes < 0 ? "-" : "+"}${minutes.abs() ~/ 60}${minutes % 60 == 0 ? "" : ":${(minutes.abs() % 60).toString().padLeft(2, "0")}"}';
+    return '${id.replaceAll("_", " ")} · ${ltr("UTC$clock")}';
+  }
+
+  Future<String?> chooseZone(String current) => choose(
+    t.zone,
+    {current, ...tz.timeZoneDatabase.locations.keys.toList()..sort()},
+    current: current,
+    display: zoneName,
+  );
+
   Widget scroll(Widget body) => SafeArea(
     top: false,
     child: SingleChildScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
       child: Center(
         child: ConstrainedBox(
@@ -214,28 +330,46 @@ class _Shell extends State<Shell> {
     padding: const EdgeInsets.only(top: 18, bottom: 12),
     child: Text(
       tr(label),
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 22,
-        letterSpacing: -.6,
+        letterSpacing: p.lang == 'ar' ? 0 : -.6,
         fontWeight: FontWeight.w700,
       ),
     ),
   );
-  Widget hint(String text, {bool warn = false}) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 6),
-    child: Text(
-      text,
+  Color get caution =>
+      colors.brightness == Brightness.dark ? gold : const Color(0xff854709);
+  Widget hint(String text, {bool warn = false}) {
+    final body = Text(
+      tr(text),
       style: TextStyle(
         fontSize: 15,
         height: 1.4,
-        color: warn
-            ? (colors.brightness == Brightness.dark
-                  ? gold
-                  : const Color(0xff854709))
-            : colors.onSurfaceVariant,
+        color: warn ? caution : colors.onSurfaceVariant,
       ),
-    ),
-  );
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: warn
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    Icons.warning_amber_rounded,
+                    size: 18,
+                    color: caution,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: body),
+              ],
+            )
+          : body,
+    );
+  }
+
   Widget group(List<Widget> children) => Material(
     color: colors.surface,
     borderRadius: BorderRadius.circular(20),
@@ -255,80 +389,91 @@ class _Shell extends State<Shell> {
     String? sub,
     String? value,
     IconData? icon,
+    IconData? trailing,
     VoidCallback? tap,
     bool selected = false,
   }) {
+    label = tr(label);
+    if (sub != null) sub = tr(sub);
     final wide =
         MediaQuery.textScalerOf(context).scale(16) > 20 ||
         MediaQuery.sizeOf(context).width < 355 ||
         (value?.length ?? 0) > 19;
-    return InkWell(
-      onTap: tap,
-      child: Container(
-        color: selected ? accent.withValues(alpha: .1) : null,
-        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 15),
-        constraints: const BoxConstraints(minHeight: 56),
-        child: Row(
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 22, color: accent),
-              const SizedBox(width: 12),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: selected ? FontWeight.bold : FontWeight.w500,
-                    ),
-                  ),
-                  if (sub != null && sub.isNotEmpty)
+    return Semantics(
+      selected: selected ? true : null,
+      child: InkWell(
+        onTap: tap,
+        child: Container(
+          color: selected ? accent.withValues(alpha: .1) : null,
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 15),
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Row(
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 22, color: accent),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      sub,
+                      label,
                       style: TextStyle(
-                        fontSize: 14,
-                        color: colors.onSurfaceVariant,
-                        height: 1.45,
+                        fontSize: 16,
+                        fontWeight: selected
+                            ? FontWeight.bold
+                            : FontWeight.w500,
                       ),
                     ),
-                  if (value != null && wide)
-                    Text(
+                    if (sub != null && sub.isNotEmpty)
+                      Text(
+                        sub,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: colors.onSurfaceVariant,
+                          height: 1.45,
+                        ),
+                      ),
+                    if (value != null && wide)
+                      Text(
+                        value,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: figures,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (value != null && !wide) const SizedBox(width: 8),
+              if (value != null && !wide)
+                Flexible(
+                  flex: 1,
+                  fit: FlexFit.loose,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+
+                    child: Text(
                       value,
+                      textAlign: TextAlign.end,
                       style: const TextStyle(
+                        fontSize: 15,
                         fontWeight: FontWeight.w600,
                         fontFeatures: figures,
                       ),
                     ),
-                ],
-              ),
-            ),
-            if (value != null && !wide) const SizedBox(width: 8),
-            if (value != null && !wide)
-              Flexible(
-                flex: 1,
-                fit: FlexFit.loose,
-                child: Align(
-                  alignment: AlignmentDirectional.centerEnd,
-
-                  child: Text(
-                    value,
-                    textAlign: TextAlign.end,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: figures,
-                    ),
                   ),
                 ),
-              ),
-            if (selected)
-              Icon(Icons.check_circle, color: accent)
-            else if (tap != null)
-              Icon(Icons.chevron_right, size: 20, color: colors.outline),
-          ],
+              if (selected)
+                Icon(Icons.check_circle, color: accent)
+              else if (trailing != null)
+                Icon(trailing, size: 20, color: colors.outline)
+              else if (tap != null)
+                // This icon mirrors itself in right-to-left layouts.
+                Icon(Icons.chevron_right, size: 20, color: colors.outline),
+            ],
+          ),
         ),
       ),
     );
@@ -342,33 +487,46 @@ class _Shell extends State<Shell> {
       label: Text(tr(text), textAlign: TextAlign.center),
     ),
   );
-  Widget link(String text, VoidCallback fn) => TextButton(
-    onPressed: fn,
-    child: Text(tr(text), textAlign: TextAlign.center),
-  );
+  Widget link(String text, VoidCallback fn, {bool danger = false}) =>
+      TextButton(
+        style: danger
+            ? TextButton.styleFrom(foregroundColor: colors.error)
+            : null,
+        onPressed: fn,
+        child: Text(tr(text), textAlign: TextAlign.center),
+      );
   Widget field(
     String label,
     String initial,
     ValueChanged<String> change, {
     bool number = false,
+    bool signed = false,
     bool password = false,
+    bool? obscure,
     String? key,
     String? help,
+    Widget? suffix,
   }) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 7),
     child: TextFormField(
       key: ValueKey(key ?? label),
       initialValue: initial,
-      obscureText: password,
+      obscureText: obscure ?? password,
       autocorrect: false,
+      // A signed keyboard on iOS is the full punctuation one, so ask for it
+      // only where a minus sign is valid.
       keyboardType: number
-          ? const TextInputType.numberWithOptions(decimal: true, signed: true)
+          ? TextInputType.numberWithOptions(decimal: true, signed: signed)
           : null,
       textDirection: number ? TextDirection.ltr : null,
+      textAlign: number && Directionality.of(context) == TextDirection.rtl
+          ? TextAlign.end
+          : TextAlign.start,
       decoration: InputDecoration(
         labelText: tr(label),
-        helperText: help,
-        helperMaxLines: 3,
+        helperText: help == null ? null : tr(help),
+        helperMaxLines: 4,
+        suffixIcon: suffix,
       ),
       onChanged: (s) => change(password ? s : s.trim()),
     ),
@@ -395,13 +553,18 @@ class _Shell extends State<Shell> {
       },
     ),
   );
-  Widget toggle(String label, bool value, ValueChanged<bool> change) =>
-      SwitchListTile.adaptive(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-        title: Text(tr(label)),
-        value: value,
-        onChanged: change,
-      );
+  Widget toggle(
+    String label,
+    bool value,
+    ValueChanged<bool>? change, {
+    String? sub,
+  }) => SwitchListTile.adaptive(
+    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+    title: Text(tr(label)),
+    subtitle: sub == null ? null : Text(tr(sub)),
+    value: value,
+    onChanged: change,
+  );
   Widget day(
     String label,
     String d,
@@ -426,12 +589,19 @@ class _Shell extends State<Shell> {
       Rosette(color: accent),
       const SizedBox(width: 10),
       Flexible(
-        child: Text(
-          c.id == 'demo' ? 'Mizan · Demo' : 'Mizan',
-          style: const TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: 26,
-            letterSpacing: -1,
+        // Shrinks rather than cutting a longer translated title short.
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(
+            c.id == 'demo' ? 'Mizan · ${tr("Demo")}' : 'Mizan',
+            maxLines: 1,
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 26,
+              // Arabic letters join, so they must not be pulled together.
+              letterSpacing: p.lang == 'ar' ? 0 : -1,
+            ),
           ),
         ),
       ),

@@ -5,6 +5,7 @@ import 'package:pdf/widgets.dart' as pw;
 import '../domain/models.dart';
 import '../domain/engine.dart';
 import '../domain/values.dart';
+import '../l10n/labels.dart';
 
 String safe(String text) =>
     RegExp(r'^\s*[=@+\-]').hasMatch(text) &&
@@ -12,70 +13,110 @@ String safe(String text) =>
     ? "'$text"
     : text;
 List<List<String>> summaryRows(Profile p, Report r, bool redact) {
+  String tr(String key) => localize(p.lang, key);
+  Map detail(Assessment a) => jsonDecode(a.detail);
   final rows = <List<String>>[
     [
       'Mizan',
       r.now.date,
-      p.rules.school,
+      tr(p.rules.school),
       p.rules.base,
-      p.rules.calendar,
+      tr(p.rules.calendar),
       p.rules.zone,
     ],
     [
-      'Assets',
-      r.now.missing.isEmpty ? compact(r.now.assets) : 'Review',
-      'Debt',
-      r.now.missing.isEmpty ? compact(r.now.debt) : 'Review',
-      'Nisab',
-      r.now.threshold == null ? 'Unknown' : compact(r.now.threshold!),
+      tr('Savings counted'),
+      r.now.missing.isEmpty ? compact(r.now.assets) : tr('Needs review'),
+      tr('Debts deducted'),
+      r.now.missing.isEmpty ? compact(r.now.debt) : tr('Needs review'),
+      tr('Nisab'),
+      r.now.threshold == null ? tr('Unknown') : compact(r.now.threshold!),
     ],
-    for (final g in r.gaps) ['Review', redact ? g.substring(0, 10) : g],
+    for (final g in r.gaps)
+      [
+        tr('Needs review'),
+        redact ? g.substring(0, 10) : explain(p.lang, g, (d) => d),
+      ],
     for (final a in r.assessments) ...[
       [
-        'Assessment',
+        tr('Zakat due'),
         a.date,
         a.base,
         a.amount,
-        'Remaining',
+        tr('Remaining'),
         compact(r.balance(a)),
       ],
       [
-        'Portion',
+        tr('Amount zakat is due on'),
         a.portion,
-        'Rate',
+        tr('Rate'),
         a.rate,
-        'Rounding',
-        jsonDecode(a.detail)['rules']['rounding'],
+        tr('Rounding'),
+        tr(
+          detail(a)['rules']['rounding'] == 'Up'
+              ? 'Always up'
+              : 'To the nearest unit',
+        ),
       ],
-      for (final key in ['assets', 'debt', 'threshold'])
-        [key, jsonDecode(a.detail)[key]],
-      for (final x in jsonDecode(a.detail)['quotes'])
-        ['Price', x['asset'], x['date'], x['value'], x['base'], x['source']],
+      for (final (key, label) in [
+        ('assets', 'Savings counted'),
+        ('debt', 'Debts deducted'),
+        ('threshold', 'Nisab'),
+      ])
+        [tr(label), '${detail(a)[key]}'],
+      for (final x in detail(a)['quotes'])
+        [
+          tr('Price used'),
+          tr(x['asset']),
+          x['date'],
+          x['value'],
+          x['base'],
+          tr(x['source']),
+        ],
     ],
     for (final e in p.active.where((e) => e.type == 'Zakat payment'))
       [
-        'Payment',
+        tr('Zakat paid'),
         e.date,
         compact(native(e.amount, e.unit)),
         e.unit,
-        e.link,
+        e.link.replaceFirst('period-', ''),
         e.credit,
         if (!redact) e.note,
       ],
     for (final e in p.active.where((e) => e.type == 'Allocate'))
-      ['Credit', e.date, e.link, e.credit],
+      [
+        tr('Counted towards'),
+        e.date,
+        e.link.replaceFirst('period-', ''),
+        e.credit,
+      ],
     for (final x in r.now.sources.values)
-      ['Quote', x.date, x.asset, x.value, x.divisor, x.base, x.source, x.kind],
+      [
+        tr('Price today'),
+        x.date,
+        tr(x.asset),
+        x.value,
+        x.divisor,
+        x.base,
+        tr(x.source),
+        tr(x.kind),
+      ],
     if (r.now.missing.isEmpty)
       for (final x in r.reviews.entries)
-        ['Forecast', x.key, compact(x.value), 'Current prices'],
+        [
+          tr('Estimate for your next zakat date'),
+          x.key,
+          compact(x.value),
+          tr('At today’s prices'),
+        ],
     if (!redact)
       for (final e in p.active.where((x) => x.account.isNotEmpty))
         [
-          'Ledger',
+          tr('Entry'),
           e.date,
-          p.account(e.account).name,
-          e.type,
+          p.accounts.where((a) => a.id == e.account).firstOrNull?.name ?? '',
+          tr(e.type),
           compact(native(e.amount, e.unit)),
           e.unit,
           e.note,
@@ -92,7 +133,11 @@ String latin(String text) => text
     .replaceAll('→', '->')
     .replaceAll(RegExp(r'[^\x20-\x7E\xA0-\xFF]'), '?');
 
-Future<Uint8List> exportBytes(List<List<String>> rows, bool pdf) async {
+Future<Uint8List> exportBytes(
+  List<List<String>> rows,
+  bool pdf, {
+  String title = 'Personal zakat summary',
+}) async {
   if (!pdf) {
     // The byte order mark lets spreadsheet apps detect UTF-8.
     return utf8.encode(
@@ -103,7 +148,7 @@ Future<Uint8List> exportBytes(List<List<String>> rows, bool pdf) async {
   document.addPage(
     pw.MultiPage(
       build: (_) => [
-        pw.Header(text: 'Mizan   /   Personal zakat summary'),
+        pw.Header(text: latin('Mizan   /   $title')),
         for (final row in rows)
           pw.Padding(
             padding: const pw.EdgeInsets.only(bottom: 6),

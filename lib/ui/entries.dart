@@ -4,15 +4,65 @@ extension _Entries on _Shell {
   List<Account> get active =>
       p.accounts.where((a) => a.archived.isEmpty).toList();
   List<Account> get banks => active.where((a) => !a.debt && !a.metal).toList();
-  String label(String id) => id.isEmpty ? tr('External') : p.account(id).name;
-  String number(String s) => typed(s, p.lang);
+  String label(String id) =>
+      p.accounts.where((a) => a.id == id).firstOrNull?.name ?? tr('External');
+  String number(String s, [String unit = '']) => typed(s, p.lang, unit);
+
+  /// A bill key, a month or a day, written for the reader.
+  String when(String s) {
+    if (s.startsWith('period-')) s = s.substring(7);
+    if (s == 'unbilled') return tr('Not billed yet');
+    if (RegExp(r'^\d{4}-\d\d$').hasMatch(s)) {
+      return DateFormat.yMMM(p.lang).format(civil('$s-01'));
+    }
+    return RegExp(r'^\d{4}-\d\d-\d\d$').hasMatch(s) ? short(s) : s;
+  }
+
+  String modeName(String mode) => tr(switch (mode) {
+    'Bill only' => 'Monthly bill total',
+    'Balance check' => 'Balance only',
+    _ => 'Every transaction',
+  });
+  String kindHelp(String kind) => switch (kind) {
+    'Bank' => 'A bank account that holds your money.',
+    'Cash' => 'Notes and coins you keep.',
+    'E-wallet' => 'A payment app or prepaid balance.',
+    'Gold' || 'Silver' => 'Metal you own as savings, measured by weight.',
+    'Card' => 'A credit card you pay off. Its unpaid bill counts as a debt.',
+    'Liability' => 'Money you owe, such as a loan.',
+    _ =>
+      'Anything else of value that you price yourself, such as money owed to you.',
+  };
+  String typeHelp(String type) => switch (type) {
+    'Opening balance' => 'What the account held when you started tracking it.',
+    'Income' => 'Money you earned, such as a salary.',
+    'Bonus' => 'A one-off payment from work.',
+    'Gift' => 'Money someone gave you.',
+    'Expense' => 'Money you spent or withdrew.',
+    'Transfer' => 'Money moved between two of your accounts.',
+    'Exchange' => 'Money changed from one currency to another.',
+    'Balance check' => 'The balance the account shows today.',
+    'Card charge' => 'A purchase made with the card.',
+    'Card bill' => 'The total of one card statement.',
+    'Unbilled total' => 'Card spending that is not on a statement yet.',
+    'Settlement' => 'A card bill paid from your bank account.',
+    'Refund' => 'Money returned to the card.',
+    'Interest' => 'Bank interest received. It is kept out of your zakat.',
+    'Dispose interest' => 'Interest you gave away. It does not count as zakat.',
+    'Exclusion' => 'Money in this account that is not yours to give zakat on.',
+    'Metal purchase' => 'Gold or silver you bought, by weight.',
+    'Metal sale' => 'Gold or silver you sold, by weight.',
+    'Adjustment' => 'A correction, with a note that explains it.',
+    'External cover' => 'Other assets, outside Mizan, that cover a card debt.',
+    _ => '',
+  };
   String cash(
     String s,
     String unit, {
     bool allowZero = false,
     bool signed = false,
   }) {
-    final n = number(s);
+    final n = number(s, unit);
     if (!signed && (q(n) < zero || !allowZero && q(n) == zero)) {
       throw const FormatException('Enter a positive amount');
     }
@@ -26,13 +76,15 @@ extension _Entries on _Shell {
         .any(
           (g) => g.contains('Insufficient') || g.contains('Check excluded'),
         )) {
-      throw const FormatException('Check the account balance first');
+      throw const FormatException(
+        'This is more than the account holds. Check the amount and the date.',
+      );
     }
     if (proposed.corrections.isNotEmpty &&
         proposed.corrections.join() != report.corrections.join() &&
         !await confirm(
-          'Proposed correction',
-          proposed.corrections.join('\n'),
+          'This changes a past calculation',
+          proposed.corrections.map(issue).join('\n'),
         )) {
       return;
     }
@@ -61,15 +113,21 @@ extension _Entries on _Shell {
             accountKinds,
             (s) => set({
               'kind': s,
-              'unit': metals.contains(s) ? s : base,
+              // Keep a currency the user already chose.
+              'unit': metals.contains(s)
+                  ? s
+                  : metals.contains(a.unit)
+                  ? base
+                  : a.unit,
               'mode': s == 'Card' ? 'Bill only' : 'Detailed',
             }),
           ),
-          if (a.kind == 'Card')
+          hint(kindHelp(a.kind)),
+          if (a.kind == 'Card' && base == 'JPY')
             Wrap(
               spacing: 6,
               children: [
-                for (final name in ['PayPay Card', 'Rakuten Card', 'Card'])
+                for (final name in ['PayPay Card', 'Rakuten Card'])
                   ActionChip(
                     label: Text(name),
                     onPressed: () => set({'name': name}),
@@ -83,77 +141,122 @@ extension _Entries on _Shell {
           (s) => a = a.edit({'name': s}),
           key: 'name-${a.kind}-${a.name}',
         ),
-        if (old == null && !a.metal)
-          field('ISO', a.unit, (s) => a = a.edit({'unit': s.toUpperCase()})),
+        if (old == null && !a.metal) ...[
+          small,
+          group([
+            row(
+              'Currency',
+              value: currencyName(a.unit),
+              icon: Icons.payments_outlined,
+              tap: () async {
+                final v = await chooseCurrency(a.unit);
+                if (v != null) set({'unit': v});
+              },
+            ),
+          ]),
+          small,
+        ],
         if (a.metal)
           field(
-            'Fineness / 1000',
+            'Purity (parts per 1000)',
             a.purity,
             (s) => a = a.edit({'purity': number(s)}),
             number: true,
+            help: '999.9 for fine bars, 916 for 22 carat, 750 for 18 carat.',
           ),
-        field(
-          'Ownership %',
-          a.share,
-          (s) => a = a.edit({'share': number(s)}),
-          number: true,
-        ),
         if (a.kind == 'Card') ...[
-          select('Full repayment · no interest', a.mode, [
-            'Bill only',
-            'Detailed',
-          ], (s) => set({'mode': s})),
           field(
-            'Due day next month',
+            'Payment day of the month',
             '${a.dueDay}',
             (s) => a = a.edit({'dueDay': int.tryParse(number(s)) ?? 0}),
             number: true,
           ),
           select(
-            'Reserve from',
+            'Paid from',
             a.payFrom,
             ['', ...banks.map((a) => a.id)],
             (s) => set({'payFrom': s}),
-            display: (s) => s.isEmpty ? 'Any eligible balance' : label(s),
+            display: (s) => s.isEmpty ? tr('Any account') : label(s),
           ),
-        ] else if (!a.debt)
-          select('Ledger', a.mode, [
-            'Detailed',
-            'Balance check',
-          ], (s) => set({'mode': s})),
+        ],
         if (old == null && a.kind != 'Card') ...[
           day(t.date, dateOf, (d) => u(() => dateOf = d)),
           field(
             a.metal
-                ? 'Weight (g)'
+                ? 'Weight in grams'
                 : a.debt
-                ? 'Principal'
+                ? 'Amount you owe'
                 : t.opening,
             opening,
             (s) => opening = s,
             number: true,
           ),
+          if (a.kind == 'Liability')
+            hint(
+              'For a long-term loan, enter only the payments due within the next lunar year.',
+            ),
           if (a.kind == 'Assessed cash')
-            field('Assessment explanation', note, (s) => note = s),
+            field('How this value was worked out', note, (s) => note = s),
         ],
-        toggle(
-          'Exclude from calculation',
-          a.excluded,
-          (v) => set({'excluded': v}),
+        Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            title: Text(tr('More options')),
+            tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+            childrenPadding: EdgeInsets.zero,
+            children: [
+              field(
+                'Your share %',
+                a.share,
+                (s) => a = a.edit({'share': number(s)}),
+                number: true,
+                help: 'Use 100 unless you share this account with someone.',
+              ),
+              if (!a.debt || a.kind == 'Card')
+                select(
+                  'How you keep it up to date',
+                  a.mode,
+                  a.kind == 'Card'
+                      ? const ['Bill only', 'Detailed']
+                      : const ['Detailed', 'Balance check'],
+                  (s) => set({'mode': s}),
+                  display: modeName,
+                ),
+              toggle(
+                'Leave out of zakat',
+                a.excluded,
+                (v) => set({'excluded': v}),
+                sub: 'For money that is not yours to give zakat on.',
+              ),
+            ],
+          ),
         ),
         button(
           t.save,
           () => guard(() async {
-            if (a.name.isEmpty ||
-                !a.metal && !RegExp(r'^[A-Z]{3}$').hasMatch(a.unit) ||
-                q(a.share) <= zero ||
-                q(a.share) > q('100') ||
-                q(a.purity) <= zero ||
-                q(a.purity) > q('1000') ||
-                a.dueDay < 1 ||
-                a.dueDay > 31 ||
-                old == null && a.kind == 'Assessed cash' && note.isEmpty) {
-              throw const FormatException('Check account details');
+            if (a.name.isEmpty) {
+              throw const FormatException('Enter an account name');
+            }
+            if (!a.metal && !RegExp(r'^[A-Z]{3}$').hasMatch(a.unit)) {
+              throw const FormatException('Choose a currency');
+            }
+            if (q(a.share) <= zero || q(a.share) > q('100')) {
+              throw const FormatException(
+                'Your share must be between 0 and 100',
+              );
+            }
+            if (q(a.purity) <= zero || q(a.purity) > q('1000')) {
+              throw const FormatException('Purity must be between 0 and 1000');
+            }
+            if (a.dueDay < 1 || a.dueDay > 31) {
+              throw const FormatException(
+                'The payment day must be between 1 and 31',
+              );
+            }
+            if (old == null && a.kind == 'Assessed cash' && note.isEmpty) {
+              throw const FormatException(
+                'Explain how this value was worked out',
+              );
             }
             final draft = p.copy();
             if (old != null) {
@@ -262,7 +365,8 @@ extension _Entries on _Shell {
         ref = '',
         lot = '',
         to = '',
-        deduct = true;
+        deduct = true,
+        dated = false;
     var id = chosen?.id ?? '';
     const cardTypes = [
       'Card charge',
@@ -289,13 +393,23 @@ extension _Entries on _Shell {
         id = candidates.firstOrNull?.id ?? '';
       }
       final a = candidates.where((x) => x.id == id).firstOrNull;
+      // A statement is usually typed in after it closed, so start from the
+      // one due next rather than from today.
+      if (!dated) {
+        d = type == 'Card bill' && a != null ? statementEnd(date, a) : date;
+      }
       final targets = banks
           .where((b) => b.id != id && (type == 'Exchange' || b.unit == a?.unit))
           .toList();
-      if (!targets.any((b) => b.id == to)) to = targets.firstOrNull?.id ?? '';
+      // A bill can also be matched to a debit the bank account already shows.
+      const recorded = '-';
+      if (!(settle && to == recorded) && !targets.any((b) => b.id == to)) {
+        to = targets.firstOrNull?.id ?? (settle ? recorded : '');
+      }
       final links = report.bills.keys
           .where((k) => k.startsWith('$id/') && report.bills[k]! > zero)
           .map((k) => k.substring(id.length + 1))
+          .where((k) => k != 'unbilled')
           .toList();
       final existing = report.lots.where(
         (l) => l.account == id && l.left > zero,
@@ -317,18 +431,18 @@ extension _Entries on _Shell {
               ? pos.balances[id] ?? zero
               : report.bills['$id/$ref'] ?? zero;
           if (native(n, unit) > available) {
-            throw const FormatException(
-              'Settlement exceeds outstanding principal',
-            );
+            throw const FormatException('This is more than the unpaid bill');
           }
         }
         if ((transfer || settle) && to.isEmpty) {
           throw const FormatException(
-            'Add a compatible destination or bank first',
+            'Add another account in the same currency first',
           );
         }
         if (type == 'Adjustment' && note.isEmpty) {
-          throw const FormatException('Add a reason');
+          throw const FormatException(
+            'Add a note that explains this adjustment',
+          );
         }
         return Entry(
           id: uid(),
@@ -338,7 +452,9 @@ extension _Entries on _Shell {
           amount: n,
           account: id,
           unit: unit,
-          to: transfer || settle || type == 'Refund' ? to : '',
+          to: (transfer || settle || type == 'Refund') && to != recorded
+              ? to
+              : '',
           received: transfer
               ? (type == 'Exchange' ? cash(received, p.account(to).unit) : n)
               : '0',
@@ -373,11 +489,12 @@ extension _Entries on _Shell {
             lot = '';
           }),
         ),
+        if (typeHelp(type).isNotEmpty) hint(typeHelp(type)),
         if (a == null)
           button(t.account, () => editAccount(null, card))
         else ...[
           select(
-            t.accounts,
+            'Account',
             id,
             candidates.map((v) => v.id),
             (s) => u(() {
@@ -390,7 +507,10 @@ extension _Entries on _Shell {
           day(
             type == 'Card bill' ? 'Statement period end' : t.date,
             d,
-            (s) => u(() => d = s),
+            (s) => u(() {
+              d = s;
+              dated = true;
+            }),
           ),
           if (type == 'Card bill' && a.mode == 'Bill only')
             day(
@@ -398,81 +518,96 @@ extension _Entries on _Shell {
               period.isEmpty ? '${d.substring(0, 7)}-01' : period,
               (s) => u(() => period = s),
             ),
-          if (card && type != 'External cover')
+          if (a.kind == 'Card' &&
+              !['External cover', 'Unbilled total'].contains(type))
             select(
-              'Match principal',
+              'Which bill',
               ref,
               ['', ...links],
               (s) => u(() => ref = s),
               display: (s) => s.isEmpty
                   ? (settle || type == 'Refund'
-                        ? 'Oldest outstanding'
-                        : d.substring(0, 7))
-                  : s,
+                        ? tr('Oldest unpaid bill')
+                        : when(d.substring(0, 7)))
+                  : when(s),
             ),
           if (transfer || settle || type == 'Refund')
             select(
               settle
                   ? 'Debit from'
                   : type == 'Refund'
-                  ? 'Deposit excess to'
+                  ? 'Put any extra into'
                   : 'To',
               to,
-              targets.map((b) => b.id),
+              [...targets.map((b) => b.id), if (settle) recorded],
               (s) => u(() => to = s),
-              display: (s) => s.isEmpty ? 'Add another account' : label(s),
+              display: (s) => s == recorded
+                  ? tr('Already recorded in my bank entries')
+                  : s.isEmpty
+                  ? tr('Add another account')
+                  : label(s),
             ),
           field(
             '${t.amount} · ${a.unit}',
             amount,
             (s) => u(() => amount = s),
             number: true,
+            signed: type == 'Adjustment',
           ),
           if (type == 'Exchange' && to.isNotEmpty)
             field(
-              'Received · ${p.account(to).unit}',
+              tr('Amount received · {0}', [p.account(to).unit]),
               received,
               (s) => u(() => received = s),
               number: true,
             ),
           if (transfer)
             field(
-              'Fee · ${a.unit}',
+              tr('Fee · {0}', [a.unit]),
               fee,
               (s) => u(() => fee = s),
               number: true,
             ),
           if (type == 'Expense' || transfer)
             select(
-              'Spend from',
+              'Use savings from',
               lot,
               ['', ...existing.map((l) => l.origin)],
               (s) => u(() => lot = s),
               display: (s) => s.isEmpty
-                  ? rules.order
-                  : existing.firstWhere((l) => l.origin == s).acquired,
+                  ? tr('Automatic · {0}', [tr(rules.order)])
+                  : short(existing.firstWhere((l) => l.origin == s).acquired),
             ),
           if (card && rules.debt == 'Itemised')
-            toggle('Qualifying principal', deduct, (v) => u(() => deduct = v)),
+            toggle(
+              'Deduct this debt when working out zakat',
+              deduct,
+              (v) => u(() => deduct = v),
+            ),
           if (type == 'External cover')
             hint(
-              'Only use other assets outside this ledger. Assign each amount to one bill account.',
+              'Enter only assets that are not recorded in Mizan. Count each one against a single card.',
             ),
           if (type == 'Balance check')
             hint(
-              'Closing balance only. Explain the difference to classify it as an adjustment, or leave the note empty to flag it.',
+              'Enter the balance the account shows now. If it differs from Mizan, add a note to explain why, or leave the note empty to review it later.',
             ),
           field(t.note, note, (s) => note = s),
-          field('Tags', tags, (s) => tags = s),
-          hint(
-            '${money(pos.balances[id] ?? zero, a.unit)}  →  ${money(preview, a.unit)}',
-          ),
+          if (preview != null)
+            hint(
+              tr('Balance {0} → {1}', [
+                money(pos.balances[id] ?? zero, a.unit),
+                money(preview, a.unit),
+              ]),
+            ),
           button(
             t.save,
             () => guard(() async {
               final e = make();
               if (e.period.isNotEmpty && before(d, e.period)) {
-                throw const FormatException('Check statement dates');
+                throw const FormatException(
+                  'The period must start before the statement date',
+                );
               }
               final draft = p.copy();
               draft.events.add(e);
@@ -487,55 +622,85 @@ extension _Entries on _Shell {
   Future<void> quote([String? asset, String? initialDate]) async {
     var unit = asset ?? (rules.basis == 'Lower' ? 'Gold' : rules.basis),
         value = '',
-        source = 'Manual',
+        source = '',
         d = initialDate ?? date,
         reverse = false;
-    await page(
-      t.quote,
-      (u) => [
+    final foreign = {
+      for (final a in p.accounts)
+        if (!a.metal && a.unit != base) a.unit,
+    };
+    await page(t.quote, (u) {
+      final currency = !metals.contains(unit) && unit != 'Authority';
+      return [
         select(
-          'Instrument',
-          unit,
-          [
-            'Gold',
-            'Silver',
-            'Authority',
-            ...p.accounts.map((a) => a.unit).where((s) => s != base),
-            'Other FX',
-          ],
+          'Price of',
+          currency && !foreign.contains(unit) ? 'Other FX' : unit,
+          ['Gold', 'Silver', 'Authority', ...foreign, 'Other FX'],
           (s) => u(() {
             unit = s;
             reverse = false;
           }),
+          display: (s) => switch (s) {
+            'Authority' => tr('A published nisab amount'),
+            'Other FX' => tr('Another currency'),
+            _ => tr(s),
+          },
         ),
-        if (unit == 'Other FX' || !metals.contains(unit) && unit != 'Authority')
-          field(
-            'Currency',
-            unit == 'Other FX' ? '' : unit,
-            (s) => unit = s.toUpperCase(),
-          ),
+        if (currency && !foreign.contains(unit)) ...[
+          small,
+          group([
+            row(
+              'Currency',
+              value: unit == 'Other FX' ? '—' : currencyName(unit),
+              icon: Icons.payments_outlined,
+              tap: () async {
+                final v = await chooseCurrency(unit == 'Other FX' ? '' : unit);
+                if (v != null && v.isNotEmpty) u(() => unit = v);
+              },
+            ),
+          ]),
+          small,
+        ],
         day(t.date, d, (s) => u(() => d = s)),
         if (metals.contains(unit))
-          hint('1 g pure · ${rules.quoteType}')
-        else if (unit != 'Authority')
-          toggle('Reverse quote', reverse, (v) => u(() => reverse = v)),
+          hint(
+            tr('Enter the price of 1 gram of pure metal ({0}).', [
+              tr(rules.quoteType),
+            ]),
+          )
+        else if (unit == 'Authority')
+          hint('Enter the nisab amount announced by an authority you follow.')
+        else
+          toggle(
+            'Enter it the other way round',
+            reverse,
+            (v) => u(() => reverse = v),
+          ),
         field(
-          reverse ? '1 $base = … $unit' : '1 $unit = … $base',
+          metals.contains(unit)
+              ? ltr('1 g = … $base')
+              : unit == 'Authority'
+              ? tr('Nisab amount · {0}', [base])
+              : ltr(reverse ? '1 $base = … $unit' : '1 $unit = … $base'),
           value,
           (s) => value = s,
           number: true,
+          key: 'price-$unit-$reverse',
         ),
-        field(t.source, source, (s) => source = s),
+        field(
+          'Where this price comes from',
+          source,
+          (s) => source = s,
+          help: 'Optional. For example your bank or a bullion dealer.',
+        ),
         button(
           t.save,
           () => guard(() async {
-            if (q(number(value)) <= zero ||
-                source.isEmpty ||
-                unit == base ||
-                !metals.contains(unit) &&
-                    unit != 'Authority' &&
-                    unit.length != 3) {
-              throw const FormatException('Check price and units');
+            if (currency && (unit.length != 3 || unit == base)) {
+              throw const FormatException('Choose the other currency');
+            }
+            if (q(number(value)) <= zero) {
+              throw const FormatException('Enter a price above zero');
             }
             final draft = p.copy();
             draft.prices.add(
@@ -546,7 +711,7 @@ extension _Entries on _Shell {
                 base: base,
                 value: reverse ? '1' : number(value),
                 divisor: reverse ? number(value) : '1',
-                source: source,
+                source: source.isEmpty ? 'Manual' : source,
                 zone: rules.zone,
                 kind: rules.quoteType,
               ),
@@ -554,32 +719,47 @@ extension _Entries on _Shell {
             await commit(draft, 'Quote');
           }),
         ),
-        if (!metals.contains(unit) && unit != 'Authority')
-          link(
-            'Fetch ECB reference',
-            () => guard(() async {
-              final x = await ecb(unit, d, rules);
-              final draft = p.copy();
-              if (!draft.quotes.any(
-                (a) =>
-                    a.source == x.source &&
-                    a.date == x.date &&
-                    a.asset == x.asset &&
-                    a.base == x.base,
-              )) {
-                // A removed reference keeps its ID in the undo history.
-                draft.prices.add(
-                  draft.prices.any((a) => a.id == x.id)
-                      ? x.edit({'id': '${x.id}-${uid()}'})
-                      : x,
+        if (currency && unit.length == 3)
+          if (ecbCurrencies.contains(unit) && ecbCurrencies.contains(base))
+            link(
+              'Get the ECB reference rate',
+              () => guard(() async {
+                final x = await wait(ecb(unit, d, rules));
+                final draft = p.copy();
+                if (!draft.quotes.any(
+                  (a) =>
+                      a.source == x.source &&
+                      a.date == x.date &&
+                      a.asset == x.asset &&
+                      a.base == x.base,
+                )) {
+                  // A removed reference keeps its ID in the undo history.
+                  draft.prices.add(
+                    draft.prices.any((a) => a.id == x.id)
+                        ? x.edit({'id': '${x.id}-${uid()}'})
+                        : x,
+                  );
+                }
+                await commit(draft, 'ECB');
+                toast(
+                  tr('Saved: {0} · ECB, {1}', [
+                    ltr(
+                      '1 $unit = ${compact(rounded(q(x.value) / q(x.divisor), 'Gold'))} $base',
+                    ),
+                    short(x.date),
+                  ]),
                 );
-              }
-              await commit(draft, 'ECB');
-            }),
-          ),
-      ],
-      sheet: true,
-    );
+              }),
+            )
+          else
+            hint(
+              tr(
+                'The European Central Bank does not publish a rate for {0}. Enter the rate yourself.',
+                [ecbCurrencies.contains(unit) ? base : unit],
+              ),
+            ),
+      ];
+    }, sheet: true);
   }
 
   Future<void> payment([Assessment? target]) async {
@@ -592,10 +772,12 @@ extension _Entries on _Shell {
         rate = '',
         debit = '';
     final request = uid(), revision = c.revision;
-    var allocation = target?.id ?? '';
     final open = report.assessments
         .where((a) => report.balance(a) > zero)
         .toList();
+    // Start with the oldest zakat still unpaid.
+    var allocation =
+        target?.id ?? open.where((a) => a.base == base).firstOrNull?.id ?? '';
     await page(t.pay, (u) {
       final a = open.where((a) => a.id == allocation).firstOrNull;
       final fx = a != null && a.base != unit;
@@ -621,7 +803,7 @@ extension _Entries on _Shell {
           }),
         ),
         select(
-          t.source,
+          'Paid from',
           id,
           ['', ...banks.map((x) => x.id)],
           (s) => u(() {
@@ -633,7 +815,7 @@ extension _Entries on _Shell {
         ),
         if (debits.isNotEmpty)
           select(
-            'Existing bank debit',
+            'Already recorded as an expense?',
             debit,
             ['', ...debits.map((e) => e.id)],
             (s) => u(() {
@@ -645,14 +827,27 @@ extension _Entries on _Shell {
               }
             }),
             display: (s) => s.isEmpty
-                ? 'Create movement'
+                ? tr('No, record it now')
                 : money(
                     native(debits.firstWhere((e) => e.id == s).amount, unit),
                     unit,
                   ),
           ),
-        if (id.isEmpty)
-          field('ISO', unit, (s) => u(() => unit = s.toUpperCase())),
+        if (id.isEmpty) ...[
+          small,
+          group([
+            row(
+              'Currency',
+              value: currencyName(unit),
+              icon: Icons.payments_outlined,
+              tap: () async {
+                final v = await chooseCurrency(unit);
+                if (v != null) u(() => unit = v);
+              },
+            ),
+          ]),
+          small,
+        ],
         field(
           '${t.amount} · $unit',
           amount,
@@ -661,26 +856,31 @@ extension _Entries on _Shell {
           key: 'payment-$debit',
         ),
         select(
-          'Assessment',
+          'Counts towards',
           allocation,
           ['', ...open.map((a) => a.id)],
           (s) => u(() => allocation = s),
           display: (s) => s.isEmpty
               ? tr('Unallocated')
-              : open.firstWhere((a) => a.id == s).date,
+              : tr('Zakat due {0}', [
+                  short(open.firstWhere((a) => a.id == s).date),
+                ]),
         ),
         if (fx)
           field(
-            'Payment day · 1 $unit in ${a.base}',
+            tr('Value of 1 {0} in {1} that day', [unit, a.base]),
             rate,
             (s) => u(() => rate = s),
             number: true,
           ),
         if (a != null && credit != null)
           hint(
-            'Credit ${money(minQ(credit, report.balance(a)), a.base)} · Unallocated ${money(positive(credit - report.balance(a)), a.base)}',
+            tr('{0} counts towards this zakat. {1} stays unassigned.', [
+              money(minQ(credit, report.balance(a)), a.base),
+              money(positive(credit - report.balance(a)), a.base),
+            ]),
           ),
-        field('Recipient alias', alias, (s) => alias = s),
+        field('Paid to (optional)', alias, (s) => alias = s),
         field(t.note, note, (s) => note = s),
         button(
           t.pay,
@@ -691,7 +891,9 @@ extension _Entries on _Shell {
                 credit <= zero ||
                 debit.isNotEmpty &&
                     debits.firstWhere((e) => e.id == debit).amount != raw) {
-              throw const FormatException('Check payment and debit');
+              throw const FormatException(
+                'Check the amount. It must match the expense you selected.',
+              );
             }
             final event = Entry(
               id: request,
@@ -723,9 +925,12 @@ extension _Entries on _Shell {
 
   Future<bool> undo(String id) async {
     if (!await confirm(
-      t.undo,
-      'Keep the original in the audit log and reverse its effect?',
-      action: t.undo,
+      'Remove this entry?',
+      tr(
+        'Its effect on your balances is reversed. The original stays in the audit log.',
+      ),
+      action: 'Remove',
+      danger: true,
     )) {
       return false;
     }
@@ -742,6 +947,13 @@ extension _Entries on _Shell {
           draft.locked.isEmpty &&
           !draft.active.any((e) => e.account == a.id || e.to == a.id),
     );
+    // A card must not keep pointing at an account that is gone.
+    draft.accounts = [
+      for (final a in draft.accounts)
+        a.payFrom.isEmpty || draft.accounts.any((b) => b.id == a.payFrom)
+            ? a
+            : a.edit({'payFrom': ''}),
+    ];
     final before = c.revision;
     await commit(draft, 'Undo', pop: false);
     return c.revision != before;
@@ -767,11 +979,11 @@ extension _Entries on _Shell {
     (_) => [
       hint(t.record),
       for (final s in report.corrections)
-        hint(p.masked ? t.needs : s, warn: true),
+        hint(p.masked ? t.needs : issue(s), warn: true),
       button(t.pay, payment, Icons.add),
       for (final a in report.assessments.reversed)
         row(
-          a.date,
+          short(a.date),
           sub: report.balance(a) == zero
               ? t.paid
               : '${t.remaining} · ${money(report.balance(a), a.base)}',
@@ -781,29 +993,42 @@ extension _Entries on _Shell {
       if (!p.active.any((e) => e.type == 'Zakat payment')) hint(t.empty),
       for (final e in p.active.reversed.where((e) => e.type == 'Zakat payment'))
         row(
-          e.date,
-          sub: '${e.source} · ${e.link.isEmpty ? "Unallocated" : e.link}',
+          short(e.date),
+          sub:
+              '${tr(e.source)} · ${e.link.isEmpty ? tr("Unallocated") : when(e.link)}',
           value: money(native(e.amount, e.unit), e.unit),
           tap: () => page(
             t.history,
             (_) => [
               hint(t.record),
               heading(money(native(e.amount, e.unit), e.unit)),
-              hint('${e.date} · ${e.source} · ${e.note}'),
+              hint(
+                [
+                  short(e.date),
+                  tr(e.source),
+                  e.note,
+                ].where((s) => s.isNotEmpty).join(' · '),
+              ),
               if (e.link.isNotEmpty)
                 hint(
-                  '${e.link} · FX ${e.received} · credit ${p.masked ? "••••" : e.credit}',
+                  tr('Counts towards the zakat due {0}', [when(e.link)]) +
+                      (e.received == '1'
+                          ? ''
+                          : ' · ${tr("rate {0}", [ltr(e.received)])}'),
                 ),
               for (final split in p.active.where(
                 (x) => x.type == 'Allocate' && x.tags == e.id,
               ))
                 row(
-                  split.link,
+                  when(split.link),
                   value: money(q(split.credit), e.unit),
+                  trailing: Icons.delete_outline,
                   tap: () => guard(() => undo(split.id)),
                 ),
               if (unallocated(e) > zero)
-                hint('Unallocated · ${money(unallocated(e), e.unit)}'),
+                hint(
+                  tr('Not assigned yet · {0}', [money(unallocated(e), e.unit)]),
+                ),
               if (unallocated(e) > zero)
                 for (final a in report.assessments.where(
                   (a) =>
@@ -812,7 +1037,7 @@ extension _Entries on _Shell {
                       !before(e.date, a.date),
                 ))
                   link(
-                    'Allocate to ${a.date}',
+                    tr('Count towards the zakat due {0}', [short(a.date)]),
                     () => guard(() async {
                       final draft = p.copy();
                       draft.events.add(
@@ -835,6 +1060,7 @@ extension _Entries on _Shell {
                 () => guard(() async {
                   if (await undo(e.id) && mounted) close();
                 }),
+                danger: true,
               ),
             ],
             sheet: true,

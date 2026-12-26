@@ -3,11 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:local_auth/local_auth.dart';
+import 'package:local_auth_android/local_auth_android.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:xml/xml.dart';
 import '../domain/engine.dart';
 import '../domain/models.dart';
 import '../domain/values.dart';
+import '../l10n/labels.dart';
 
 abstract interface class BullionProvider {
   Future<Quote> fetch(String metal, String date, Rules r);
@@ -34,10 +37,36 @@ Quote ecbQuote((String, String, String, String) args) {
       divisor: rates[unit]!,
       manual: false,
       source: 'ECB · EUR reference',
-      zone: 'Europe/Frankfurt',
+      zone: 'Europe/Berlin',
     );
   }
-  throw const FormatException('No ECB reference for this pair and date');
+  throw const FormatException(
+    'The ECB has no rate for this currency pair and date. Enter the rate yourself.',
+  );
+}
+
+/// Currencies in the ECB euro reference feed. Others need a manual rate.
+const ecbCurrencies = {
+  'EUR', 'USD', 'JPY', 'CZK', 'DKK', 'GBP', 'HUF', 'PLN', 'RON', 'SEK', //
+  'CHF', 'ISK', 'NOK', 'TRY', 'AUD', 'BRL', 'CAD', 'CNY', 'HKD', 'IDR',
+  'ILS', 'INR', 'KRW', 'MXN', 'MYR', 'NZD', 'PHP', 'SGD', 'THB', 'ZAR',
+};
+
+Future<String> _feed(HttpClient client, bool recent) async {
+  final request = await client.getUrl(
+    Uri.https(
+      'www.ecb.europa.eu',
+      '/stats/eurofxref/eurofxref-hist${recent ? "-90d" : ""}.xml',
+    ),
+  );
+  final response = await request.close().timeout(const Duration(seconds: 20));
+  if (response.statusCode != 200) {
+    throw const FormatException('The ECB service is unavailable. Try later.');
+  }
+  return utf8.decoder
+      .bind(response)
+      .join()
+      .timeout(const Duration(seconds: 60));
 }
 
 Future<Quote> ecb(String unit, String date, Rules r) async {
@@ -45,27 +74,57 @@ Future<Quote> ecb(String unit, String date, Rules r) async {
   final recent = !before(date, shift(today(r), -80));
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
   try {
-    final request = await client.getUrl(
-      Uri.https(
-        'www.ecb.europa.eu',
-        '/stats/eurofxref/eurofxref-hist${recent ? "-90d" : ""}.xml',
-      ),
-    );
-    final response = await request.close().timeout(const Duration(seconds: 20));
-    if (response.statusCode != 200) {
-      throw const FormatException('ECB unavailable');
+    final args = (await _feed(client, recent), unit, r.base, date);
+    try {
+      return await compute(ecbQuote, args);
+    } on FormatException {
+      if (!recent) rethrow;
+      // The short feed can start after the requested day.
+      return await compute(ecbQuote, (
+        await _feed(client, false),
+        unit,
+        r.base,
+        date,
+      ));
     }
-    final xml = await utf8.decoder
-        .bind(response)
-        .join()
-        .timeout(const Duration(seconds: 60));
-    return await compute(ecbQuote, (xml, unit, r.base, date));
   } on IOException {
-    throw const FormatException('ECB unavailable. Check your connection');
+    throw const FormatException(
+      'Could not reach the ECB. Check your connection.',
+    );
   } on TimeoutException {
-    throw const FormatException('ECB unavailable. Check your connection');
+    throw const FormatException(
+      'Could not reach the ECB. Check your connection.',
+    );
   } finally {
     client.close(force: true);
+  }
+}
+
+/// Asks for Face ID, fingerprint or the passcode. Returns false when the
+/// person cancels, and throws [FormatException] when the phone has no
+/// screen lock at all.
+Future<bool> verify(String lang, String reason) async {
+  try {
+    return await LocalAuthentication().authenticate(
+      localizedReason: localize(lang, reason),
+      authMessages: [
+        AndroidAuthMessages(
+          signInTitle: 'Mizan',
+          signInHint: '',
+          cancelButton: localize(lang, 'Cancel'),
+        ),
+      ],
+    );
+  } on LocalAuthException catch (e) {
+    if (e.code == LocalAuthExceptionCode.noCredentialsSet) {
+      throw const FormatException('Set a passcode on this phone first');
+    }
+    if (e.code == LocalAuthExceptionCode.userCanceled ||
+        e.code == LocalAuthExceptionCode.systemCanceled ||
+        e.code == LocalAuthExceptionCode.timeout) {
+      return false;
+    }
+    rethrow;
   }
 }
 
@@ -112,9 +171,9 @@ class Alerts {
       }
     }
     for (final e in p.active.where((e) => e.type == 'Card bill')) {
-      final card = p.account(e.account);
-      if ((result.bills[billKey(e)] ?? zero) > zero) {
-        dates.add(dueDate(e.date, card));
+      final card = p.accounts.where((a) => a.id == e.account).firstOrNull;
+      if (card?.kind == 'Card' && (result.bills[billKey(e)] ?? zero) > zero) {
+        dates.add(dueDate(e.date, card!));
       }
     }
     if (p.monthly) {
@@ -130,11 +189,14 @@ class Alerts {
       await plugin.zonedSchedule(
         id: ++id,
         title: 'Mizan',
-        body: 'Review your zakat',
+        body: localize(p.lang, 'Time to review your zakat'),
         scheduledDate: at,
-        notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails('review', 'Reviews'),
-          iOS: DarwinNotificationDetails(),
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails(
+            'review',
+            localize(p.lang, 'Zakat reminders'),
+          ),
+          iOS: const DarwinNotificationDetails(),
         ),
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       );

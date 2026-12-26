@@ -16,7 +16,10 @@ Q q(String s) {
 ///
 /// A comma is a decimal separator in French. Elsewhere it only groups
 /// thousands, so "12,50" stays invalid instead of silently becoming 1250.
-String typed(String s, String lang) {
+///
+/// With a [unit] that has three decimals, such as TND, "12,500" could mean
+/// twelve and a half or twelve thousand five hundred, so it is refused.
+String typed(String s, String lang, [String unit = '']) {
   final plain = String.fromCharCodes(
     s.runes.map(
       (n) => switch (n) {
@@ -28,6 +31,11 @@ String typed(String s, String lang) {
     ),
   ).replaceAll(RegExp(r'[\s٬]'), '').replaceAll('٫', '.');
   if (lang == 'fr') return plain.replaceAll(',', '.');
+  if (digits(unit) == 3 && RegExp(r'^[-+]?\d{1,3},\d{3}$').hasMatch(plain)) {
+    throw const FormatException(
+      'Write amounts with a dot for decimals, such as 1234.50',
+    );
+  }
   return RegExp(r'^[-+]?\d{1,3}(,\d{2,3})*,\d{3}(\.\d+)?$').hasMatch(plain)
       ? plain.replaceAll(',', '')
       : plain;
@@ -73,7 +81,7 @@ String compact(Q x) => decimal(
 String minor(String value, String unit) {
   final raw = q(value) * scale(digits(unit));
   if (!raw.isInteger) {
-    throw FormatException('$unit · ${digits(unit)} decimal places');
+    throw FormatException('$unit allows ${digits(unit)} decimal places');
   }
   return raw.numerator.toString();
 }
@@ -120,6 +128,9 @@ class LunarCalendar {
   const LunarCalendar([this.overrides = const {}]);
   Boundary anniversary(String anchor, int years, Rules r) {
     final h = hijri(anchor, r), year = h.hYear + years;
+    if (year < 1359 || year > 1498) {
+      throw const FormatException('Invalid Hijri date');
+    }
     final max = HijriCalendar().getDaysInMonth(year, h.hMonth);
     final manual = overrides['$anchor/$years'];
     return (
@@ -127,6 +138,17 @@ class LunarCalendar {
       review: manual == null && h.hDay > max,
     );
   }
+}
+
+/// The statement a card bill entered on [day] most likely belongs to: the
+/// one whose payment falls due next. Its month end, or [day] if that month
+/// is still running.
+String statementEnd(String day, Account a) {
+  final d = civil(day);
+  final last = DateTime.utc(d.year, d.month + 1, 0).day;
+  final paid = (a.dueDay > last ? last : a.dueDay) < d.day;
+  final end = DateTime.utc(d.year, d.month + (paid ? 1 : 0) - a.offset + 1, 0);
+  return end.isAfter(d) ? day : iso(end);
 }
 
 String dueDate(String end, Account a) {

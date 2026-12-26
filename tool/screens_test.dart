@@ -10,9 +10,11 @@ import 'package:mizan/main.dart';
 import 'package:mizan/domain/models.dart';
 import 'package:mizan/ui/shell.dart';
 import 'package:image/image.dart' as img;
+import 'package:timezone/data/latest.dart' as zones;
 import '../test/journey_test.dart' show Memory;
 
 void main() {
+  zones.initializeTimeZones();
   testWidgets('Render Flutter screens and platform icons on macOS', (
     tester,
   ) async {

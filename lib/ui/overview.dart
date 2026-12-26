@@ -8,10 +8,15 @@ extension _Overview on _Shell {
   Widget hero(String status, String amount, String detail, VoidCallback tap) {
     return Semantics(
       button: true,
-      child: GestureDetector(
-        onTap: tap,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
+      label: '$status, $amount. $detail',
+      excludeSemantics: true,
+      onTap: tap,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(24),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: tap,
           child: CustomPaint(
             painter: _Sky(Directionality.of(context) == TextDirection.rtl),
             child: Padding(
@@ -37,14 +42,23 @@ extension _Overview on _Shell {
                   small,
                   Padding(
                     padding: const EdgeInsetsDirectional.only(end: 32),
-                    child: Text(
-                      amount,
-                      style: TextStyle(
-                        fontSize: amount.length > 15 ? 29 : 37,
-                        height: 1.22,
-                        letterSpacing: -1,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: figures,
+                    // One line that shrinks, so a long amount never splits.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        amount,
+                        maxLines: 1,
+                        // A figure and its currency code always read left
+                        // to right; this also keeps the last letter whole.
+                        textDirection: TextDirection.ltr,
+                        style: TextStyle(
+                          fontSize: amount.length > 15 ? 29 : 37,
+                          height: 1.22,
+                          letterSpacing: -1,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: figures,
+                        ),
                       ),
                     ),
                   ),
@@ -52,11 +66,7 @@ extension _Overview on _Shell {
                   Row(
                     children: [
                       Expanded(child: Text(detail)),
-                      const Icon(
-                        Icons.arrow_forward_rounded,
-                        color: Colors.white,
-                        size: 20,
-                      ),
+                      Icon(forward, color: Colors.white, size: 20),
                     ],
                   ),
                 ]),
@@ -67,6 +77,9 @@ extension _Overview on _Shell {
       ),
     );
   }
+
+  /// Mirrors itself in right-to-left layouts.
+  IconData get forward => Icons.arrow_forward_rounded;
 
   Widget home() {
     final due = report.assessments
@@ -106,7 +119,9 @@ extension _Overview on _Shell {
         : empty
         ? t.intro
         : missing
-        ? (pos.missing.firstOrNull ?? (p.masked ? t.needs : report.gaps.first))
+        ? (p.masked
+              ? t.needs
+              : issue(pos.missing.firstOrNull ?? report.gaps.first))
         : next == null
         ? t.review
         : '${t.today}\n${both(next)}';
@@ -134,36 +149,48 @@ extension _Overview on _Shell {
             : receipt(),
       ),
       pad,
-      Row(
-        children: [
-          Expanded(child: button(t.entry, add, Icons.add)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(48, 54),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
+      IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: button(t.entry, add, Icons.add)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 54),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  onPressed: () => due != null
+                      ? payment(due)
+                      : empty
+                      ? editAccount()
+                      : missing
+                      ? resolve()
+                      : receipt(),
+                  child: Text(
+                    due != null
+                        ? t.pay
+                        : empty
+                        ? t.account
+                        : missing
+                        ? t.needs
+                        : t.review,
+                    textAlign: TextAlign.center,
+                  ),
                 ),
               ),
-              onPressed: () => due != null
-                  ? payment(due)
-                  : empty
-                  ? editAccount()
-                  : missing
-                  ? resolve()
-                  : receipt(),
-              child: Text(
-                due == null ? t.review : t.pay,
-                textAlign: TextAlign.center,
-              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
       if (report.corrections.isNotEmpty)
         row(
-          'Proposed correction',
+          'A past calculation needs checking',
           icon: Icons.warning_amber_rounded,
           tap: history,
         ),
@@ -178,31 +205,35 @@ extension _Overview on _Shell {
                 children: [
                   Expanded(
                     child: Text(
-                      next == null ? status : '$months / 12 · Hijri',
+                      next == null
+                          ? status
+                          : tr('{0} of 12 lunar months', [months]),
                       style: const TextStyle(
                         fontWeight: FontWeight.w600,
                         fontSize: 17,
                       ),
                     ),
                   ),
-                  Icon(Icons.arrow_forward_rounded, color: accent, size: 20),
+                  Icon(forward, color: accent, size: 20),
                 ],
               ),
               pad,
-              Row(
-                children: [
-                  for (int i = 0; i < 12; i++)
-                    Expanded(
-                      child: Container(
-                        height: 7,
-                        margin: const EdgeInsets.symmetric(horizontal: 2),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(4),
-                          color: i < months ? accent : colors.outlineVariant,
+              ExcludeSemantics(
+                child: Row(
+                  children: [
+                    for (int i = 0; i < 12; i++)
+                      Expanded(
+                        child: Container(
+                          height: 7,
+                          margin: const EdgeInsets.symmetric(horizontal: 2),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(4),
+                            color: i < months ? accent : colors.outline,
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
               small,
               hint(
@@ -211,8 +242,8 @@ extension _Overview on _Shell {
                     : '${missing
                           ? t.needs
                           : report.reviews.length > 1
-                          ? "Next of ${report.reviews.length} reviews"
-                          : t.calendar}\n${both(next)}',
+                          ? tr("Next of {0} zakat dates", [report.reviews.length])
+                          : tr("Next zakat date")}\n${both(next)}',
               ),
             ]),
           ),
@@ -225,13 +256,15 @@ extension _Overview on _Shell {
           row(
             t.needs,
             icon: Icons.error_outline,
-            sub: p.masked ? null : report.gaps.firstOrNull,
+            sub: p.masked || report.gaps.isEmpty
+                ? null
+                : issue(report.gaps.first),
             tap: resolve,
           ),
         row(
           t.monthly,
           icon: Icons.fact_check_outlined,
-          sub: date.substring(0, 7),
+          sub: DateFormat.yMMMM(p.lang).format(civil(date)),
           tap: checkIn,
         ),
         row(t.history, icon: Icons.receipt_long_outlined, tap: history),
@@ -264,7 +297,7 @@ extension _Overview on _Shell {
           tap: () => dayPage(date),
         ),
     ]),
-    hint('$date  ·  $school'),
+    hint('${short(date)}  ·  $school'),
   ];
   Future<void> resolve() async {
     if (pos.missing.isNotEmpty) {
@@ -276,9 +309,14 @@ extension _Overview on _Shell {
       (_) => [
         for (final g in report.gaps) ...[
           hint(
-            p.masked
-                ? g.replaceAll(RegExp(r'[-+]?\d+(?:\.\d+)? [A-Z]{3}\b'), '••••')
-                : g,
+            issue(
+              p.masked
+                  ? g.replaceAll(
+                      RegExp(r'[-+]?\d+(?:\.\d+)? [A-Z]{3}\b'),
+                      '••••',
+                    )
+                  : g,
+            ),
             warn: true,
           ),
           if (g.contains(' / ') || g.contains('stale since'))
@@ -287,11 +325,32 @@ extension _Overview on _Shell {
               () =>
                   quote(g.split(' · ')[1].split(' ').first, g.substring(0, 10)),
             ),
-          if (g.contains('interruption'))
-            for (final decision in ['Restart', 'Keep'])
+          if (g.contains('interruption')) ...[
+            hint(
+              'If your wealth really fell below the nisab that day, restart the year. If it stayed above, keep your date.',
+            ),
+            for (final (decision, text, body) in [
+              (
+                'Restart',
+                'Restart my year from this day',
+                'Your zakat year starts again on {0}. The next zakat date moves a full lunar year later.',
+              ),
+              (
+                'Keep',
+                'Keep my zakat date',
+                'Your zakat date stays as it is. Use this when you stayed above the nisab on {0}.',
+              ),
+            ])
               link(
-                '$decision · ${g.substring(0, 10)}',
+                text,
                 () => guard(() async {
+                  if (!await confirm(
+                    text,
+                    tr(body, [short(g.substring(0, 10))]),
+                    action: text,
+                  )) {
+                    return;
+                  }
                   final draft = p.copy();
                   draft.events.add(
                     Entry(
@@ -304,9 +363,10 @@ extension _Overview on _Shell {
                   await commit(draft, 'Crossing');
                 }),
               ),
+          ],
           if (g.contains('day 29'))
             link(
-              'Confirm local day',
+              'Confirm the 29th as my date',
               () => guard(() async {
                 final d = g.substring(0, 10);
                 final draft = p.copy();
@@ -326,7 +386,10 @@ extension _Overview on _Shell {
         ],
         if (pos.margin != null && pos.met)
           hint(
-            'More than ${money(pos.margin)} of additional deductible spending could change eligibility.',
+            tr(
+              'You are {0} above the nisab. Spending more than that would put you below it.',
+              [money(pos.margin)],
+            ),
           ),
         button(t.entry, add),
         link(t.prices, prices),
@@ -340,30 +403,54 @@ extension _Overview on _Shell {
     t.why,
     (_) => [
       heading(t.year),
-      hint('${rules.calendar} · ${rules.adjustment} d · ${rules.zone}'),
+      hint(
+        '${tr(rules.calendar)}${rules.adjustment == 0 ? "" : " · ${tr(rules.adjustment.abs() == 1 ? "{0} day" : "{0} days", [ltr(rules.adjustment > 0 ? "+${rules.adjustment}" : "${rules.adjustment}")])}"} · ${zoneName(rules.zone)}',
+      ),
       if (report.start.isNotEmpty)
         row(
-          rules.anchor.isEmpty ? 'Qualifying start' : 'Locked anniversary',
+          rules.anchor.isEmpty
+              ? 'Your year started when you reached the nisab'
+              : 'The zakat date you entered',
           sub: both(report.start),
         ),
       for (final d in report.breaks)
-        row('Restart', sub: both(d), tap: () => dayPage(d)),
+        row('Year restarted', sub: both(d), tap: () => dayPage(d)),
       for (final e in p.active.where(
         (e) => ['Decision', 'Confirm', 'Local date'].contains(e.type),
       ))
-        row(e.type, sub: '${e.date} · ${e.note}'),
-      if (report.gaps.isNotEmpty) row(t.needs, tap: resolve),
-      if (report.next != null) link('Confirm a local anniversary', localDate),
+        row(
+          switch (e.type) {
+            'Decision' =>
+              e.note == 'Keep'
+                  ? 'You kept your zakat date'
+                  : 'You restarted your year',
+            'Local date' => 'Zakat date where you live',
+            _ => e.note == 'Day 29' ? 'You confirmed the 29th' : 'Check-in',
+          },
+          sub: e.type == 'Local date'
+              ? both(e.until)
+              : e.type == 'Confirm' && e.note != 'Day 29'
+              ? '${short(e.period)} – ${short(e.until.isEmpty ? e.date : e.until)}'
+              : short(e.type == 'Confirm' ? e.period : e.date),
+          trailing: Icons.delete_outline,
+          tap: () => guard(() => undo(e.id)),
+        ),
+      if (report.gaps.isNotEmpty)
+        row(t.needs, icon: Icons.error_outline, tap: resolve),
+      if (report.next != null) link('My local date is different', localDate),
       heading(t.forecast),
       hint(t.today),
       if (pos.missing.isEmpty)
         for (final item in report.reviews.entries)
           row(
-            both(item.key),
+            short(item.key),
+            sub: lunarText(item.key),
             value: money(item.value),
             tap: () => receipt(null, item.key),
           ),
-      hint('Same Hijri day next year. A payment does not change this date.'),
+      hint(
+        'Zakat falls on the same Hijri day each year. A payment never moves this date.',
+      ),
       link(t.rules, editRules),
     ],
   );
@@ -377,7 +464,7 @@ extension _Overview on _Shell {
       t.why,
       (u) => [
         day(
-          'Local anniversary',
+          'Zakat date where you live',
           selected,
           (s) => u(() => selected = s),
           future: true,
@@ -390,7 +477,7 @@ extension _Overview on _Shell {
                 civil(selected).difference(civil(expected)).inDays.abs() > 3 ||
                 before(selected, date)) {
               throw const FormatException(
-                'Add a reason and choose a date within three days of this review',
+                'Add a note, and choose a date within three days of the calculated one',
               );
             }
             final draft = p.copy();
@@ -443,13 +530,15 @@ extension _Overview on _Shell {
             ? t.paid
             : t.due,
         money(amount, unit),
-        a == null ? '${t.today} · ${d ?? t.needs}' : both(a.date),
+        a == null
+            ? '${t.today} · ${d == null ? t.needs : short(d)}'
+            : both(a.date),
         why,
       ),
       if (report.gaps.isNotEmpty)
         row(t.needs, tap: resolve, icon: Icons.info_outline),
       for (final s in report.corrections)
-        hint(p.masked ? t.needs : s, warn: true),
+        hint(p.masked ? t.needs : issue(s), warn: true),
       ExpansionTile(
         initiallyExpanded: true,
         title: Text(t.summary),
@@ -486,18 +575,13 @@ extension _Overview on _Shell {
           ),
           for (final x in quotes)
             row(
-              x.asset,
-              sub: '${x.source} · ${x.date} · ${x.kind}',
-              value: '${x.value} / ${x.divisor} ${x.base}',
+              priceLabel(x),
+              sub: '${tr(x.source)} · ${short(x.date)}',
+              value: rateText(x),
             ),
           row(
             t.nisab,
-            sub:
-                '${r.basis} · ${r.basis == "Authority"
-                    ? ""
-                    : r.basis == "Silver"
-                    ? r.silver
-                    : r.grams} g',
+            sub: nisabName(r.basis, r),
             value: money(
               saved == null ? pos.threshold : q(saved['threshold']),
               unit,
@@ -509,34 +593,38 @@ extension _Overview on _Shell {
       if (saved == null)
         for (final l in report.lots.where((l) => l.left > zero))
           row(
-            l.acquired,
+            tr('Savings from {0}', [short(l.acquired)]),
             sub:
-                '${l.next == d ? "Included" : "Waiting"} · Reserved ${money(l.reserved)}',
+                '${tr(l.next == d ? "Counted on this date" : "Not yet held for a year")}${l.reserved > zero ? " · ${tr("{0} set aside for debts", [money(l.reserved)])}" : ""}',
             value: money(l.available),
           )
       else
         for (final l in saved['lots'])
           row(
-            l['date'],
-            sub: 'Reserved ${money(q(l["reserved"]), unit)}',
+            tr('Savings from {0}', [short(l['date'])]),
+            sub: q(l['reserved']) > zero
+                ? tr('{0} set aside for debts', [money(q(l['reserved']), unit)])
+                : null,
             value: money(q(l['value']), unit),
           ),
       row(
         '${money(portion, unit)} × ${compact(q(r.rate) * q("100"))}%',
         value: money(amount, unit),
       ),
-      if (amount != null)
-        hint(
-          '${r.rounding} · ${p.masked ? "••••" : compact(amount - portion * q(r.rate))} $unit',
-        ),
+      if (amount != null && amount != portion * q(r.rate))
+        hint(tr('Rounded by {0}', [money(amount - portion * q(r.rate), unit)])),
       if (amount != null && r.offerRoundUp && Q(amount.ceil()) > amount)
-        hint('Voluntary round-up +${money(Q(amount.ceil()) - amount, unit)}'),
+        hint(
+          tr('You can round up by {0} if you wish.', [
+            money(Q(amount.ceil()) - amount, unit),
+          ]),
+        ),
       if (a != null) ...[
         row(t.history, value: money(report.paid(a), unit), tap: history),
         row(t.remaining, value: money(report.balance(a), unit)),
       ],
       row(r.school, sub: describe(r), tap: sources),
-      link('What would change this?', editRules),
+      link('Change the calculation rules', editRules),
       button(
         t.pay,
         () => payment(a != null && report.balance(a) > zero ? a : null),
@@ -545,38 +633,57 @@ extension _Overview on _Shell {
     ];
   });
   Future<void> checkIn() async {
-    var from = '${date.substring(0, 7)}-01', note = '';
+    // Carry on from the last check-in, so no stretch is left unchecked.
+    final last = p.active
+        .where((e) => e.type == 'Confirm' && e.note != 'Day 29')
+        .map((e) => e.until.isEmpty ? e.date : e.until)
+        .fold('', (a, b) => before(a, b) ? b : a);
+    final earliest = p.active
+        .map((e) => e.date)
+        .fold(date, (a, b) => before(b, a) ? b : a);
+    var from = last.isEmpty
+            ? earliest
+            : before(last, date)
+            ? shift(last, 1)
+            : date,
+        note = '';
     final values = <String, String>{};
     await page(
       t.monthly,
       (u) => [
-        day('Review from', from, (s) => u(() => from = s)),
+        hint(
+          'Enter what each account shows today. Leave a field empty if nothing changed.',
+        ),
+        day('Checking the period since', from, (s) => u(() => from = s)),
         for (final a in active) ...[
           field(
             '${a.name} · ${a.kind == "Card"
-                ? "Unbilled"
+                ? tr("Not billed yet")
                 : a.debt
-                ? "Principal"
+                ? tr("Still owed")
                 : a.unit}',
             values[a.id] ?? '',
             (s) => values[a.id] = s,
             number: true,
             help: money(pos.balances[a.id], a.unit),
           ),
-          if (a.debt) link('Match debit', () => entry('Settlement', a)),
+          if (a.debt)
+            link('Record a bill payment', () => entry('Settlement', a)),
         ],
-        link('Interest', () => entry('Interest')),
+        link('Record bank interest', () => entry('Interest')),
         link(t.prices, prices),
         link(t.importCsv, importFile),
-        field('What changed?', note, (s) => note = s),
-        hint(
-          'Confirm only if balances, card spending and continuous eligibility are known for this range. Historical assessments still need prices.',
-        ),
+        field('Note (optional)', note, (s) => note = s),
         for (final action in [t.save, 'Nothing changed'])
-          button(
+          (action == t.save ? button : link)(
             action,
             () => guard(() async {
               final draft = p.copy();
+              if (action != t.save && values.values.any((s) => s.isNotEmpty)) {
+                throw const FormatException(
+                  'You typed new balances. Tap Save to record them, or clear them first.',
+                );
+              }
               if (action == t.save) {
                 for (final a in active.where(
                   (a) => (values[a.id] ?? '').isNotEmpty,
@@ -601,7 +708,10 @@ extension _Overview on _Shell {
               }
               if (!await confirm(
                 t.monthly,
-                'I verified this period from $from to $date including any changes.',
+                tr(
+                  'I checked my accounts from {0} to {1}, and everything that changed is recorded.',
+                  [short(from), short(date)],
+                ),
               )) {
                 return;
               }
@@ -631,6 +741,20 @@ extension _Overview on _Shell {
               civil(date).difference(civil(x.date)).inDays <= span,
         )
         .toList();
+    if (p.accounts.isEmpty) {
+      return stack([
+        heading(t.wealth),
+        hint(
+          'Nothing here yet. Add the accounts that hold your savings, and Mizan will track them against the nisab.',
+        ),
+        pad,
+        button(t.account, editAccount, Icons.add),
+        link(t.importCsv, importFile),
+      ]);
+    }
+    final threshold = colors.brightness == Brightness.dark
+        ? gold
+        : const Color(0xff8a5a00);
     return stack([
       heading(t.net),
       Text(
@@ -642,7 +766,7 @@ extension _Overview on _Shell {
         children: [
           for (final s in ['1M', '6M', '1Y', 'All'])
             ChoiceChip(
-              label: Text(s),
+              label: Text(tr(s)),
               selected: filter == s,
               showCheckmark: false,
               onSelected: (_) => rebuild(() => filter = s),
@@ -652,34 +776,46 @@ extension _Overview on _Shell {
       pad,
       if (!p.masked && points.isNotEmpty)
         Semantics(
-          label: '${t.net} · ${t.nisab}',
+          label:
+              '${t.net} ${money(pos.net)} · ${t.nisab} ${money(pos.threshold)}',
           child: CustomPaint(
             size: const Size(double.infinity, 162),
-            painter: _Graph(points, accent),
+            painter: _Graph(points, accent, threshold),
           ),
-        ),
+        )
+      else if (p.masked)
+        hint('The chart is hidden while amounts are hidden.'),
       Wrap(
         spacing: 16,
         children: [
-          for (final (text, color) in [(t.net, accent), (t.nisab, gold)])
+          for (final (text, color, dashed) in [
+            (t.net, accent, false),
+            (t.nisab, threshold, true),
+          ])
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(width: 16, height: 3, color: color),
-                const SizedBox(width: 6),
+                for (int i = 0; i < (dashed ? 2 : 1); i++)
+                  Container(
+                    width: dashed ? 6 : 16,
+                    height: 3,
+                    margin: const EdgeInsetsDirectional.only(end: 4),
+                    color: color,
+                  ),
+                const SizedBox(width: 2),
                 Flexible(child: hint(text)),
               ],
             ),
         ],
       ),
-      hint('${points.firstOrNull?.date ?? date} – $date'),
+      hint('${short(points.firstOrNull?.date ?? date)} – ${short(date)}'),
       for (int i = 1; i < points.length; i++)
         if (points[i].missing.isEmpty &&
             points[i - 1].missing.isEmpty &&
             points[i].met != points[i - 1].met)
           row(
-            points[i].met ? 'Reached nisab' : t.below,
-            sub: points[i].date,
+            points[i].met ? 'Reached the nisab' : t.below,
+            sub: short(points[i].date),
             tap: () => dayPage(points[i].date),
           ),
       ExpansionTile(
@@ -687,10 +823,10 @@ extension _Overview on _Shell {
         children: [
           for (final x in points.reversed)
             row(
-              x.date,
+              short(x.date),
               sub: x.missing.isNotEmpty
                   ? t.needs
-                  : '${x.met ? "≥" : "<"} ${money(x.threshold)}',
+                  : ltr('${x.met ? "≥" : "<"} ${money(x.threshold)}'),
               value: money(x.missing.isEmpty ? x.net : null),
               tap: () => dayPage(x.date),
             ),
@@ -701,10 +837,19 @@ extension _Overview on _Shell {
         for (final a in p.accounts)
           row(
             a.name,
-            sub:
-                '${a.archived.isEmpty ? tr(a.kind) : "Archived"} · ${money(pos.balances[a.id], a.unit)}',
+            // The amount in the account's own unit, when it differs.
+            sub: [
+              tr(a.archived.isEmpty ? a.kind : 'Archived'),
+              if (a.unit != base) money(pos.balances[a.id], a.unit),
+            ].join(' · '),
             value: money(pos.converted[a.id]),
-            icon: a.debt ? Icons.credit_card : Icons.account_balance_outlined,
+            icon: switch (a.kind) {
+              'Card' || 'Liability' => Icons.credit_card,
+              'Cash' || 'E-wallet' => Icons.account_balance_wallet_outlined,
+              'Gold' || 'Silver' => Icons.diamond_outlined,
+              'Bank' => Icons.account_balance_outlined,
+              _ => Icons.category_outlined,
+            },
             tap: () => accountPage(a.id),
           ),
         row(t.account, icon: Icons.add, tap: editAccount),
@@ -719,7 +864,14 @@ extension _Overview on _Shell {
     final a = p.account(id);
     return [
       heading(money(pos.balances[id], a.unit)),
-      hint('${a.kind} · ${a.share}% · ${a.mode}'),
+      hint(
+        [
+          tr(a.kind),
+          if (a.share != '100') tr('Your share {0}%', [a.share]),
+          if (!a.debt || a.kind == 'Card') modeName(a.mode),
+          if (a.excluded) tr('Left out of zakat'),
+        ].join(' · '),
+      ),
       if (a.archived.isEmpty)
         button(
           t.entry,
@@ -733,29 +885,36 @@ extension _Overview on _Shell {
           ),
         ),
       if (!a.debt && a.archived.isEmpty)
-        link('Reconcile', () => entry('Balance check', a)),
+        link('Check the balance', () => entry('Balance check', a)),
       for (final l in report.lots.where(
         (l) => l.account == id && l.left > zero,
       ))
-        row(l.acquired, sub: l.next, value: money(l.left, a.unit)),
-      heading('Ledger'),
+        row(
+          tr('Savings from {0}', [short(l.acquired)]),
+          sub: l.next.isEmpty ? null : tr('Zakat date {0}', [short(l.next)]),
+          value: money(l.left, a.unit),
+        ),
+      heading('Entries'),
+      if (!p.active.any((e) => e.account == id || e.to == id)) hint(t.empty),
       for (final e in p.active.reversed.where(
         (e) => e.account == id || e.to == id,
       ))
         row(
           e.type,
-          sub: '${e.date} · ${money(native(e.amount, e.unit), e.unit)}',
-          value: money(report.running[e.id], a.unit),
+          sub: '${short(e.date)} · ${money(native(e.amount, e.unit), e.unit)}',
+          value: money(report.running['${e.id}/$id'], a.unit),
           tap: () => page(
             e.type,
             (_) => [
-              hint('${e.note} · ${e.source} · ${e.tags}'),
+              heading(money(native(e.amount, e.unit), e.unit)),
               hint(both(e.date)),
-              button(
+              if (e.note.isNotEmpty) hint(e.note),
+              link(
                 t.undo,
                 () => guard(() async {
                   if (await undo(e.id) && mounted) close();
                 }),
+                danger: true,
               ),
             ],
             sheet: true,
@@ -784,6 +943,18 @@ extension _Overview on _Shell {
           : iso(DateTime.utc(g.year, g.month + delta));
     }
 
+    // The calendar tables stop at 1940 and 2075.
+    void move(int delta) {
+      try {
+        final target = first(delta);
+        civil(shift(target, 62));
+        civil(shift(target, -31));
+        rebuild(() => month = target);
+      } on FormatException {
+        toast(tr('The calendar ends here.'));
+      }
+    }
+
     final start = first(0), end = first(1);
     final days = civil(end).difference(civil(start)).inDays,
         offset = civil(start).weekday % 7;
@@ -794,8 +965,10 @@ extension _Overview on _Shell {
 
     for (final e in p.active) {
       mark(e.date, tr(e.type));
-      if (e.type == 'Card bill' && (report.bills[billKey(e)] ?? zero) > zero) {
-        mark(dueDate(e.date, p.account(e.account)), 'Bill reminder');
+      if (e.type == 'Card bill' &&
+          p.account(e.account).kind == 'Card' &&
+          (report.bills[billKey(e)] ?? zero) > zero) {
+        mark(dueDate(e.date, p.account(e.account)), tr('Card payment due'));
       }
     }
     for (final d in report.reviews.keys) {
@@ -805,7 +978,7 @@ extension _Overview on _Shell {
       mark(a.date, t.review);
     }
     for (final d in report.breaks) {
-      mark(d, 'Restart');
+      mark(d, tr('Year restarted'));
     }
     for (final g in report.gaps) {
       mark(g.substring(0, 10), t.needs);
@@ -825,7 +998,7 @@ extension _Overview on _Shell {
             onSelected: (v) => rebuild(() => lunar = !v),
           ),
           IconButton(
-            tooltip: 'List',
+            tooltip: tr(listMode ? 'Show the month' : 'Show all dates'),
             onPressed: () => rebuild(() => listMode = !listMode),
             icon: Icon(listMode ? Icons.grid_view : Icons.list),
           ),
@@ -836,13 +1009,13 @@ extension _Overview on _Shell {
           children: [
             IconButton(
               tooltip: MaterialLocalizations.of(context).previousMonthTooltip,
-              onPressed: () => rebuild(() => month = first(-1)),
+              onPressed: () => move(-1),
               icon: const Icon(Icons.chevron_left),
             ),
             Expanded(
               child: Text(
                 lunar
-                    ? h.toFormat('MMMM yyyy')
+                    ? '${hijriMonth(p.lang, h.hMonth)} ${h.hYear}'
                     : DateFormat.yMMMM(p.lang).format(g),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
@@ -853,7 +1026,7 @@ extension _Overview on _Shell {
             ),
             IconButton(
               tooltip: MaterialLocalizations.of(context).nextMonthTooltip,
-              onPressed: () => rebuild(() => month = end),
+              onPressed: () => move(1),
               icon: const Icon(Icons.chevron_right),
             ),
           ],
@@ -875,7 +1048,10 @@ extension _Overview on _Shell {
                           builder: (_) {
                             final d = shift(start, n);
                             return Semantics(
-                              label: marks[d]?.join(', '),
+                              label: [
+                                if (d == date) tr('Today'),
+                                ...?marks[d],
+                              ].join(', '),
                               child: InkWell(
                                 onTap: () => dayPage(d),
                                 child: Container(
@@ -888,6 +1064,12 @@ extension _Overview on _Shell {
                                         ? accent
                                         : marks.containsKey(d)
                                         ? accent.withValues(alpha: .12)
+                                        : null,
+                                    border: d == date
+                                        ? Border.all(
+                                            color: colors.onSurface,
+                                            width: 2,
+                                          )
                                         : null,
                                     shape: BoxShape.circle,
                                   ),
@@ -912,16 +1094,38 @@ extension _Overview on _Shell {
             ],
           ),
       ],
-      heading(t.year),
+      heading(listMode ? 'All dates' : 'In this month'),
+      if (!marks.keys.any(
+        (d) => listMode || !before(d, start) && before(d, end),
+      ))
+        hint(
+          listMode
+              ? 'Nothing recorded yet.'
+              : 'Nothing recorded for this month.',
+        ),
       group([
         for (final d in marks.keys.toList()..sort())
           if (listMode || !before(d, start) && before(d, end))
-            row(both(d), sub: marks[d]!.join(' · '), tap: () => dayPage(d)),
+            row(
+              both(d),
+              sub: marks[d]!.toSet().join(' · '),
+              tap: () => dayPage(d),
+            ),
         row(t.why, icon: Icons.help_outline, tap: why),
       ]),
       link(t.history, history),
     ]);
   }
+
+  String priceLabel(Quote x) => switch (x.asset) {
+    'Gold' || 'Silver' => tr('{0} · 1 g', [tr(x.asset)]),
+    'Authority' => tr('A published nisab amount'),
+    _ => ltr('1 ${x.asset}'),
+  };
+
+  /// The price as one figure, without trailing zeros.
+  String rateText(Quote x) =>
+      ltr('${compact(rounded(q(x.value) / q(x.divisor), 'Gold'))} ${x.base}');
 
   Future<void> dayPage(String d) => page(t.calendar, (_) {
     final end = report.history.where((x) => !before(d, x.date)).lastOrNull;
@@ -945,9 +1149,9 @@ extension _Overview on _Shell {
           ),
         for (final x in end.sources.values)
           row(
-            x.asset,
-            sub: '${x.source} · ${x.date}',
-            value: '${x.value} / ${x.divisor}',
+            priceLabel(x),
+            sub: '${tr(x.source)} · ${short(x.date)}',
+            value: rateText(x),
           ),
         row(t.nisab, value: money(end.threshold)),
         row(t.margin, value: money(end.margin)),
@@ -964,8 +1168,8 @@ extension _Overview on _Shell {
 
 class _Graph extends CustomPainter {
   final List<Position> data;
-  final Color color;
-  _Graph(this.data, this.color);
+  final Color color, limit;
+  _Graph(this.data, this.color, this.limit);
   @override
   void paint(Canvas c, Size size) {
     if (data.isEmpty) return;
@@ -979,7 +1183,7 @@ class _Graph extends CustomPainter {
     );
     for (final threshold in [true, false]) {
       final pen = Paint()
-        ..color = threshold ? gold : color
+        ..color = threshold ? limit : color
         ..strokeWidth = threshold ? 2 : 3
         ..strokeCap = StrokeCap.round;
       Offset? prev;

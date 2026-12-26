@@ -2,6 +2,17 @@
 
 **Implementation brief for Claude Code • Version 1.0**
 
+> **Status at app version 1.0.0.** This is the original brief, kept for reference. It says what was asked for. The app as built is described in [RULES.md](RULES.md), [PRIVACY.md](PRIVACY.md) and [VERIFICATION.md](VERIFICATION.md), and those documents win where they differ from this one. Fact-check corrections have been applied below to the sources, the nisab, the price rule and the calendar. The main differences in the app as built:
+>
+> - **No scholarly review.** The presets, translations and examples have not been reviewed by a scholar. Mizan gives a personal estimate, not a religious ruling, and is not certified or endorsed by any authority.
+> - **First run.** The first screen asks for language, main currency and time zone. There is no country field.
+> - **Presets.** Hanafi and Hanbali deduct the full recorded debt. The Hanafi preset measures the nisab in silver with the Hanafi weights.
+> - **Receipts.** A receipt is fixed only once a payment counts towards it. Until then it follows the journal.
+> - **Prices.** The newest price on or before the date wins. An old price is accepted for following the year from day to day.
+> - **Backup.** One file in a simple layout of Mizan's own, built only from standard primitives (PBKDF2-HMAC-SHA256 and AES-256-GCM).
+> - **Exports.** PDF is offered in English and French only. CSV is offered in every language.
+> - **Imports.** Fixed column mappings, with no editable column mapper.
+
 ## 1. Your assignment
 
 Build **Mizan**, a working mobile app for tracking zakat on personal savings over many Hijri years. Read this whole file first. The user wants to open the app and immediately understand **how much may be due, when, why, and what has already been paid**. Let people follow their preferred school of Islamic law, keep the suggested configuration, or edit individual settings later.
@@ -85,16 +96,20 @@ Implement these as **versioned starting configurations for personal cash**. The 
 | Starting profile | Independent new savings after nisab | Threshold test for cash | Debt setting offered initially |
 | --- | --- | --- | --- |
 | Maliki, selected | Each retained addition has its own Hijri anniversary | Continuous | Deduct qualifying debt only to the extent it is not covered by other available assets |
-| Hanafi | Combine eligible like-kind cash at one annual date | At start and anniversary, with a separate check for complete depletion | Deduct qualifying immediate obligations |
+| Hanafi | Combine eligible like-kind cash at one annual date | At start and anniversary, with a separate check for complete depletion | Deduct the recorded debt in full |
 | Shafi‘i | Track independent additions separately | Continuous | No debt deduction under the selected view |
-| Hanbali | Track independent additions separately | Continuous | Deduct qualifying obligations using a documented view, with an editable coverage check |
+| Hanbali | Track independent additions separately | Continuous | Deduct the recorded debt in full |
 | Custom | Choose separate or combined timing | Choose continuous or start/end | None, immediate, uncovered, or an itemised selection |
 
-**Religious accuracy.** Offer the four profiles as functional choices. Label the precise assumptions in each, especially the treatment of amounts below nisab acquired later, debt coverage, changes in metal prices alone, and whether a temporary bill interrupts the year. Where the literature does not settle an implementation detail, explicitly identify the product convention and request confirmation when it materially changes an outcome. Do not claim certification. Before public release obtain qualified review for the named profiles, translations and examples. Keep a review record per rule and version. A method can be usable as a disclosed estimate while awaiting review.
+Full deduction deducts whatever debt is recorded. For a long-term loan the account form therefore asks for only the payments that fall due within the next lunar year.
+
+**Religious accuracy.** Offer the four profiles as functional choices. Label the precise assumptions in each, especially the treatment of amounts below nisab acquired later, debt coverage, changes in metal prices alone, and whether a temporary bill interrupts the year. Where the literature does not settle an implementation detail, explicitly identify the product convention and request confirmation when it materially changes an outcome. Do not claim certification. The named profiles, translations and examples have not been reviewed by a scholar, and a review is recommended before relying on them. Keep a review record per rule and version. Until a review is recorded, a method is a disclosed personal estimate and must be labelled as one.
+
+**Conventions, not rulings.** The spending order, the choice between prices, the rounding, and treating a debt that arises mid-year as an interruption of the year (Maliki and Hanbali presets) are conventions of this app. The mid-year debt interruption could not be verified against a source, so do not present it as a ruling of either school. Ask before applying it.
 
 **The user can change any of these later.**
 
-- Gold 85 g, silver 595 g, locally adopted weight, lower of the two values if selected, or a dated monetary threshold from a trusted authority. Quote source, purity, retail tax treatment and date must be visible. Never switch automatically from spot to tax-inclusive retail. Provide an explicit Japanese retail option to reproduce an existing calculation.
+- The nisab. 85 g of gold is the app's default. Many councils advise the lower of gold and 595 g of silver for cash. Hanafi texts give 87.48 g of gold and 612.36 g of silver. The person can choose gold, silver, the lower of the two, a locally adopted weight, or a dated monetary threshold from a trusted authority. Quote source, purity, retail tax treatment and date must be visible. Never switch automatically from spot to tax-inclusive retail. Provide an explicit Japanese retail option to reproduce an existing calculation.
 - Lunar rate defaults to 2.5%. A different rate or a nonstandard threshold is a labelled Custom override. Store a decimal fraction and show percentages. Never turn 2.5% into 250%.
 - Calendar convention, manual local dates, independent savings or one annual date, threshold continuity, covered debt, timing of deductions, lot spending order, account exclusions, reporting currency, language, reminders and rounding.
 - Independently configure whether an obligation affects eligibility throughout the cycle or only at the assessment date. Explain the consequence of the choice. For a material possible restart, show the amount and dates before accepting the change.
@@ -153,7 +168,7 @@ Offer **Review calculation**, **Record payment** and **Export summary**. If inco
 
 ### Settings
 
-Profile and language, school and calculation rules, accounts and card templates, sources and price history, calendar, reminders, privacy, backup/restore, data export, delete profile, demo, explanation glossary and method references. Include English, Arabic, French and Japanese strings from the outset. Keep financial inputs understandable across locales. Test Arabic mirroring and mixed-direction currency labels. Arabic glossary terms include النصاب, الحول, زكاة المال and الديون.
+Profile and language, school and calculation rules, accounts and card templates, sources and price history, calendar, reminders, privacy, backup/restore, data export, delete profile, demo, explanation glossary and method references. Include English, Arabic, French and Japanese strings from the outset. Keep financial inputs understandable across locales. Test Arabic mirroring and mixed-direction currency labels. Arabic glossary terms include النصاب, الحول, زكاة المال and الديون. Bank interest is «فوائد ربوية», not just «فوائد».
 
 ## 5. Calculation engine
 
@@ -164,8 +179,8 @@ Implement a pure, deterministic module independent of UI, database and network. 
 - Store cash in integer minor units plus ISO currency. Use a decimal or exact rational type for rates, conversions, percentages and metal quantities. Store the original precision. Respect JPY zero decimals, EUR two and TND three. Avoid rounding converted items individually. Round once per assessment in the payment currency. Show any voluntary round-up separately.
 - Convert using base currency units per one unit of the source. Validate positive finite rates. Store quote date, time zone, source, units, price type, tax basis, freshness, manual flag and original value. A cross-rate uses compatible dated legs. Display the equation so a reversed quote is detectable.
 - Metal value uses pure weight. For example, 20 g at 750 fineness equals 15 g of pure metal. Never apply purity twice. For a dealer's tax-inclusive price, label that basis on screen. Distinguish personal holdings from the reference price used to set nisab.
-- Support manual and CSV quotes from day one. Add automatic dated FX retrieval for supported currencies from an authorised public source and a replaceable bullion adapter. Cache dated results. Use an authorised metal price service only when configured. No scraping, bundled secrets or invented quotes. Manual entry must support dates and sources, work offline and take precedence until removed.
-- Keep a selected valuation method consistent across time. For a non-trading day the last previously published quote can be used under an explicit policy with its date visible. Never use a future quote for a historical day. Stale, missing or incompatible data that can change a decision requires review. A forecast can use today's price with a conspicuous “At today's prices” label.
+- Support manual and CSV quotes from day one. Add automatic dated FX retrieval for supported currencies from an authorised public source and a replaceable bullion adapter. Cache dated results. Use an authorised metal price service only when configured. No scraping, bundled secrets or invented quotes. Manual entry must support dates and sources and work offline. The newest price on or before the date wins. On the same date a price typed by hand beats a fetched one. This is a convention of the app.
+- Keep a selected valuation method consistent across time. For a non-trading day the last previously published quote can be used under an explicit policy with its date visible. Never use a future quote for a historical day. Missing or incompatible data that can change a decision requires review. An old price is accepted for following the year from day to day, but a current or user-confirmed price is required to start a year, on a zakat date and for today's figures. A forecast can use today's price with a conspicuous “At today's prices” label.
 
 ~~~text
 eligible_assets = sum(owned eligible cash and metal values in base currency)
@@ -194,7 +209,7 @@ A **lot** is the amount still owned from a dated inflow. The UI can call it “S
 
 ### Hawl and renewal
 
-Hawl means a completed lunar year. Use actual Hijri dates in the selected calendar. Store Gregorian civil date, Hijri date, calendar identifier, mapping version, adjustment, calculation zone and manual overrides. Use a tested calendar implementation and verify round trips over its supported range.
+Hawl means a completed lunar year. Use actual Hijri dates in the selected calendar. Store Gregorian civil date, Hijri date, calendar identifier, mapping version, adjustment, calculation zone and manual overrides. Use a tested calendar implementation and verify round trips over its supported range. As built, dates follow the Umm al-Qura calendar as tabulated in the `hijri` package (tables after R.H. van Gent), for 1359 to 1498 AH (civil years 1940 to 2075). Dates after 1450 AH, from about mid-2029, are projections. From 1451 AH on, this table differs by a day in places from other Umm al-Qura implementations, for example ICU's "islamic-umalqura", and from official announcements. The person can apply a manual day adjustment and can confirm a local date for a given year.
 
 - When a cycle begins, schedule the same Hijri month and day in the following Hijri year. Never use a fixed 354, 355 or 365 days, 1 Muharram or 1 Ramadan as an automatic anniversary. If day 30 is unavailable, propose that month's last valid day, flag it and let the person confirm. Keep the original desired day for future years.
 - Process changes at the effective local date. For a day with several events, preserve known times and source order. Show an end-of-day view and flag significant ambiguous intraday crossings. A local calendar can differ from a calculated one. Provide a manual review path.
@@ -360,10 +375,10 @@ Supply automated tests for the named cases. Freeze time and inject the specified
 | --- | --- | --- |
 | T01 | Pure gold €100/g × 85. Compare €8,499.99, €8,500 and €8,500.01 | Below, at, above. No instant charge when the threshold is first reached |
 | T02 | €8,500 remains for a qualifying year | €212.50 due on the full amount |
-| T03 | €10,000 qualifies on 5 Dhu al-Qidah 1447. €2,000 salary saved six months later | Separate mode charges €250 at the first anniversary, then €50 on the salary's later anniversary if still eligible. Combined mode charges €300 once |
+| T03 | €10,000 qualifies on 5 Dhu al-Qi‘dah 1447. €2,000 salary saved six months later | Separate mode charges €250 at the first anniversary, then €50 on the salary's later anniversary if still eligible. Combined mode charges €300 once |
 | T04 | €10,000 remains intact for two qualifying years. First €250 paid externally | €250 for each year. The second cycle starts at the first boundary |
 | T05 | Same facts, first payment of €250 from the tracked bank at the boundary | Remaining balance €9,750, next year's due €243.75 if unchanged |
-| T06 | Anniversary 5 Dhu al-Qidah 1448. Payment 10 days late | The next anchor is 5 Dhu al-Qidah 1449. Use Japan example mappings 12 April 2027 and 31 March 2028. Do not shift by ten days |
+| T06 | Anniversary 5 Dhu al-Qi‘dah 1448. Payment 10 days late | The next anchor is 5 Dhu al-Qi‘dah 1449. Use Japan example mappings 12 April 2027 and 31 March 2028. Do not shift by ten days |
 | T07 | €9,000 → €8,300 → €9,100, threshold €8,500 | Continuous mode restarts at verified recovery. Start/end mode preserves the original anchor if its requirements hold. Complete depletion gets its own test |
 | T08 | Gold price rises, unchanged wealth falls below the new reference threshold | Flag the price-only crossing for review according to policy. A missing quote never becomes a zero price |
 | T09 | Use the CSV examples in section 8 twice | One instance of each bank movement and bill. Net ¥1,000,000 on both sides of settlement |
@@ -376,7 +391,7 @@ Supply automated tests for the named cases. Freeze time and inject the specified
 | T16 | ¥500 interest included in ¥100,500 balance. Dispose of ¥500 later | Eligible amount stays ¥100,000 both times. No double deduction |
 | T17 | €300 assessed. Pay €120, then €180. Submit second request twice | €180 remains after first payment, €0 after second. Exactly two receipts |
 | T18 | Edit history or switch presets after paying | Show a before/after preview. Paid snapshot stays intact. No duplicate debt or unexplained new payment |
-| T19 | 5 Dhu al-Qidah next year, a missing day 30, a travel zone change, and an offline restart | Anniversary stays tied to chosen calendar and profile zone. Ambiguous dates request review |
+| T19 | 5 Dhu al-Qi‘dah next year, a missing day 30, a travel zone change, and an offline restart | Anniversary stays tied to chosen calendar and profile zone. Ambiguous dates request review |
 | T20 | Unknown bank balance, absent metal quote or unreported card period | Show exactly what is unknown. Never assert “Paid”, “Nothing due” or a definitive later date from a gap |
 | T21 | JPY 12,345 and EUR 123.456 converted results, plus TND 1.2345 at rounding stage | Rounded once to ¥12,345, €123.46 and TND 1.235 under half-up |
 | T22 | Two same-day lots with a shared bill, partial withdrawal, cancellation and reversal | Reservations never exceed amount owed or owned. Total deductions count once across lots |
@@ -411,22 +426,22 @@ Every visible action must work or clearly indicate the necessary setup. The init
 
 ## 13. Evidence and reference register
 
-These links are starting points for implementation and review. Attribute the specific rule to the relevant source. Differentiate a text's position from a product choice. Do not claim that any source endorses Mizan, a specific debt-reservation algorithm, a particular bullion vendor or a user's forecast.
+These references are starting points for implementation and review. They have not been reviewed by a scholar for this use. The numbers are the ones [RULES.md](RULES.md) cites. Attribute the specific rule to the relevant source. Differentiate a text's position from a product choice. Do not claim that any source endorses Mizan, a specific debt-reservation algorithm, a particular bullion vendor or a user's forecast.
 
-| Reference | Use in Mizan |
-| --- | --- |
-| [UAE Awqaf, Services Guide, PDF p. 47](https://www.awqaf.gov.ae/assets/servicesguide/ServicesGuide-EN.pdf#page=47) | Gold and silver benchmarks, cash percentage, lunar year and threshold interruption |
-| [Islamweb 246004, Maliki approach to salary savings, Arabic](https://www.islamweb.net/ar/fatwa/246004/مذهب-المالكية-في-زكاة-الراتب) | Independent additions after the initial nisab, citing al-Hattab |
-| [Ibn Rushd, comparison of newly acquired wealth, Arabic](https://www.islamweb.net/ar/index.php?ID=5238&bk_no=6&flag=1&page=bookcontents) | Distinguishes combining new independent money and assigning a new period |
-| [Ibn Qudamah, Al-Mughni, cash reaching nisab and categories of additions, Arabic](https://www.islamweb.net/amp/ar/library/content/15/1389/مسألة-لا-زكاة-في-مال-حتى-يحول-عليه-الحول) | Hanbali reference for initial threshold and distinctions between acquisition types |
-| [SeekersGuidance, Hanafi calculation overview](https://seekersguidance.org/answers/hanafi-fiqh/zakat-how-to-calculate-who-to-give/) | Start and end checks, depletion and eligible debt |
-| [Islamweb 429106, continuity and thresholds, Arabic](https://islamweb.net/ar/fatwa/429106/نصاب-النقود-يقدر-بقيمة-نصاب-الذهب-أو-الفضة) | Differences between continuous and start/end checks |
-| [Islamweb 119873, debt and other assets, Arabic](https://g1.islamweb.net/ar/fatwa/119873/مذاهب-العلماء-في-خصم-الدين-من-الزكاة) | Differences in debt deductions, including the Maliki coverage question |
-| [Al-Maqased, interruption of the zakat year, section 12, Arabic](https://almaqased.net/projects/research/انقطاع-الحول-وأثره-في-الزكاة/) | Disagreement about midyear debts. Avoid treating automatic restarts as a universal rule |
-| [Islamweb 169659, savings retained over multiple years, Arabic](https://gcp.islamweb.net/ar/fatwa/169659/زكاة-المال-المدخر-لأكثر-من-سنة-البالغ-النصاب) | Prior payment does not exempt retained eligible savings forever |
-| [Islamweb 443035, late payment, Arabic](https://www.islamweb.net/amp/ar/fatwa/443035/) | A delayed settlement does not move the underlying annual date |
-| [National Zakat Foundation, bank interest](https://nzf.org.uk/knowledge/do-i-pay-zakat-on-the-interest-i-have-accrued-in-my-bank-account/) | Separate handling of bank interest |
-| [ECB, euro and yen reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/eurofxref-graph-jpy.en.html) and [TANAKA historical gold prices](https://gold.tanaka.co.jp/commodity/souba/d-archive-gold.php) | Examples of published data for manual verification. Check licensing, access, date, tax and units before automating |
-| [Japan, April 2027](https://www.islamiccal.com/en/gregorian-calendar/japan/2027/april/) and [Japan, March 2028](https://www.islamiccal.com/pdf/gregorian/en-japan-2028-march.pdf#page=2) | Fixed calendar examples for T06. Other calendar conventions may map differently |
+| # | Reference | Use in Mizan |
+| --- | --- | --- |
+| 1 | [UAE Awqaf, Services Guide, PDF p. 47](https://www.awqaf.gov.ae/assets/servicesguide/ServicesGuide-EN.pdf#page=47) | Gold 85 g and silver 595 g benchmarks, cash nisab as the value of 85 g of gold, cash percentage, lunar year and threshold interruption |
+| 2 | [Islamweb 246004, Maliki approach to salary savings, Arabic](https://www.islamweb.net/ar/fatwa/246004/) | Independent additions after the initial nisab, citing al-Hattab |
+| 3 | Ibn Rushd, Bidayat al-Mujtahid, Kitab al-Zakat, Arabic. Cited as a work, without a link | Distinguishes combining new independent money and assigning a new period |
+| 4 | [Ibn Qudamah, Al-Mughni, cash reaching nisab and categories of additions, Arabic](https://www.islamweb.net/amp/ar/library/content/15/1389/مسألة-لا-زكاة-في-مال-حتى-يحول-عليه-الحول) | Hanbali reference for initial threshold and distinctions between acquisition types |
+| 5 | [SeekersGuidance, Hanafi calculation overview](https://seekersguidance.org/answers/hanafi-fiqh/zakat-how-to-calculate-who-to-give/) | Start and end checks, depletion and eligible debt |
+| 6 | [Islamweb 429106, cash nisab by gold or silver, Arabic](https://www.islamweb.net/ar/fatwa/429106/) | The cash nisab measured by gold or silver. Differences between continuous and start/end checks |
+| 7 | [Islamweb 119873, views on deducting debt, Arabic](https://www.islamweb.net/ar/fatwa/119873/) | Differences in debt deductions, including the Maliki coverage question |
+| 8 | [Al-Maqased, interruption of the zakat year, section 12, Arabic](https://almaqased.net/projects/research/انقطاع-الحول-وأثره-في-الزكاة/) | Disagreement about midyear debts. Avoid treating automatic restarts as a universal rule |
+| 9 | [Islamweb 169659, savings retained over multiple years, Arabic](https://www.islamweb.net/ar/fatwa/169659/) | Zakat is due again each year on savings still held. An earlier payment does not cover later years |
+| 10 | [Islamweb 443035, late payment, Arabic](https://www.islamweb.net/ar/fatwa/443035/) | A delayed payment does not move the underlying annual date |
+| 11 | [National Zakat Foundation, bank interest](https://nzf.org.uk/knowledge/do-i-pay-zakat-on-the-interest-i-have-accrued-in-my-bank-account/) | Separate handling of bank interest («فوائد ربوية») |
+| 12 | [ECB, euro and yen reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/eurofxref-graph-jpy.en.html) and [TANAKA historical gold prices](https://gold.tanaka.co.jp/commodity/souba/d-archive-gold.php) | Examples of published data for manual verification. Check licensing, access, date, tax and units before automating |
+| 13 | [Japan, April 2027](https://www.islamiccal.com/en/gregorian-calendar/japan/2027/april/) and [Japan, March 2028](https://www.islamiccal.com/en/gregorian-calendar/japan/2028/march/) | Fixed calendar examples for T06. Other calendar conventions may map differently |
 
 Keep this file with the implementation. Record policy IDs, source references, version history, tested examples and review status alongside the calculation code. **The product succeeds when a person can trace every amount and date, correct one missing entry and see exactly what changed.**

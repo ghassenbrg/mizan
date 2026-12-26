@@ -52,15 +52,52 @@ Profile importCsv(
   final headers = rows.first
       .map((x) => jp[normalized(x)] ?? normalized(x).toLowerCase())
       .toList();
+  // Bank exports often list the newest row first. Entries of the same day
+  // must be read in the order they happened.
+  var data = rows.skip(1).toList();
+  String? edge(List<dynamic> row) {
+    for (final cell in row) {
+      try {
+        return csvDate(normalized('$cell'));
+      } on FormatException {
+        continue;
+      }
+    }
+    return null;
+  }
+
+  if (data.length > 1) {
+    final top = edge(data.first), bottom = edge(data.last);
+    if (top != null && bottom != null && before(bottom, top)) {
+      data = data.reversed.toList();
+    }
+  }
+  // "1 234,56" and "1.234,56" use a decimal comma. Seeing one settles how
+  // to read "1,234" elsewhere in the same file.
+  final continental = data.any(
+    (row) => row.any((cell) {
+      final s = normalized('$cell').replaceAll(RegExp(r'[¥￥]'), '');
+      return RegExp(
+            r'^[-+]?(\d{1,3}([. \u00a0\u202f]\d{3})+|\d+),\d{1,2}$',
+          ).hasMatch(s) ||
+          RegExp(r'^[-+]?\d{1,3}([. \u00a0\u202f]\d{3})+,\d+$').hasMatch(s);
+    }),
+  );
   final occurrences = <String, int>{};
+  final created = <String>{}, begun = <String>{};
   final seen = {...p.active.map((e) => e.id), ...p.quotes.map((x) => x.id)};
   Account get(String label, String unit, [bool card = false]) {
-    final old = p.accounts
-        .where((a) => a.name == label && a.unit == unit && a.debt == card)
-        .firstOrNull;
+    // An account renamed after an earlier import keeps its identifier.
+    final id = 'csv-$label-$unit-$card';
+    final old =
+        p.accounts
+            .where((a) => a.name == label && a.unit == unit && a.debt == card)
+            .firstOrNull ??
+        p.accounts.where((a) => a.id == id).firstOrNull;
     if (old != null) return old;
+    created.add(id);
     final a = Account(
-      id: 'csv-$label-$unit-$card',
+      id: id,
       name: label,
       unit: unit,
       kind: card ? 'Card' : 'Bank',
@@ -70,7 +107,7 @@ Profile importCsv(
     return a;
   }
 
-  for (final raw in rows.skip(1)) {
+  for (final raw in data) {
     final row = raw.map((v) => normalized(v.toString())).toList();
     if (row.every((s) => s.isEmpty)) continue;
     String field(String key, [String fallback = '']) {
@@ -97,7 +134,23 @@ Profile importCsv(
       throw const FormatException('Check the currency column');
     }
     final note = field('description');
-    String number(String n) => n.replaceAll(RegExp(r'[, ¥￥]'), '');
+    String number(String raw) {
+      final s = raw.replaceAll(RegExp(r'[\s\u00a0\u202f¥￥]'), '');
+      if (!s.contains(',')) return s;
+      final grouped = RegExp(r'^[-+]?\d{1,3}(,\d{3})+(\.\d+)?$').hasMatch(s);
+      final comma = RegExp(r'^[-+]?(\d+|\d{1,3}(\.\d{3})+),\d+$').hasMatch(s);
+      if (comma && (!grouped || continental)) {
+        return s.replaceAll('.', '').replaceAll(',', '.');
+      }
+      // "12,500" dinars could be twelve and a half or twelve thousand.
+      if (grouped && !(digits(unit) == 3 && !s.contains('.'))) {
+        return s.replaceAll(',', '');
+      }
+      throw const FormatException(
+        'Write amounts with a dot for decimals, such as 1234.50',
+      );
+    }
+
     String fingerprint(String key) {
       final count = occurrences.update(key, (n) => n + 1, ifAbsent: () => 1);
       return 'csv:$key:$count';
@@ -198,7 +251,7 @@ Profile importCsv(
         ),
       );
     }
-    final type = mode == 'Payments'
+    var type = mode == 'Payments'
         ? 'Zakat payment'
         : field(
             'type',
@@ -220,6 +273,8 @@ Profile importCsv(
       'Settlement',
       'Card bill',
       'Card charge',
+      'Unbilled total',
+      'External cover',
       'Refund',
     ].contains(type)) {
       throw const FormatException(
@@ -228,6 +283,41 @@ Profile importCsv(
     }
     if (!types.contains(type)) {
       throw const FormatException('Unknown event type');
+    }
+    const outflows = ['Expense', 'Metal sale', 'Dispose interest'];
+    // A negative amount under an income heading is money going out.
+    if (n < zero &&
+        amount.isNotEmpty &&
+        !outflows.contains(type) &&
+        !['Adjustment', 'Balance check', 'Zakat payment'].contains(type)) {
+      type = 'Expense';
+    }
+    // A file that starts part-way through still has a balance before its
+    // first row. Without it every later balance would be short.
+    if (type != 'Zakat payment' &&
+        created.contains(bank.id) &&
+        begun.add(bank.id) &&
+        amount.isNotEmpty &&
+        closing.isNotEmpty &&
+        type != 'Opening balance') {
+      final change = type == 'Adjustment'
+          ? n
+          : outflows.contains(type)
+          ? -n.abs()
+          : n.abs();
+      final start = q(closing) - change;
+      if (start > zero) {
+        put(
+          Entry(
+            id: '$id-o',
+            date: date,
+            account: bank.id,
+            type: 'Opening balance',
+            amount: minor(compact(start), unit),
+            unit: unit,
+          ),
+        );
+      }
     }
     final link = field('link_id');
     put(

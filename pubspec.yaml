@@ -1,7 +1,7 @@
 name: mizan
 description: Offline personal zakat journal
 publish_to: none
-version: 0.1.0+1
+version: 1.0.0+3
 environment:
   sdk: ^3.12.0
 dependencies:
@@ -25,6 +25,8 @@ dependencies:
   archive: ^4.0.7
   image: 4.5.4
   xml: ^6.6.1
+  flutter_timezone: ^5.1.1
+  local_auth_android: ^2.4.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

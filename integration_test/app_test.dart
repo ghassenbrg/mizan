@@ -29,6 +29,9 @@ void main() {
           findsWidgets,
           reason: 'Waiting for $text after secure storage',
         );
+        // A real keyboard may still be sliding in and would cover the button.
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pump(const Duration(milliseconds: 700));
         final finder = find.text(text).last;
         await tester.ensureVisible(finder);
         await tester.pumpAndSettle();

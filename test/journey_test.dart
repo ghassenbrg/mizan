@@ -81,15 +81,40 @@ void main() {
       expect(reopened.result.outstanding('EUR'), q('300'));
     },
   );
-  test('T24 encrypted backup, corruption and bad password', () {
+  test('T24 encrypted backup, corruption and bad password', () async {
     final p = demo('2026-12-26');
     const password = 'fictional restore passphrase';
-    final data = backup(p, password);
-    final valid = restore(data, password, '2026-12-26');
+    // Fewer rounds keep the test quick. The count travels in the file.
+    final data = await backup(p, password, rounds: 2000);
+    expect(utf8.decode(data.sublist(0, 6)), 'MIZAN2');
+    final valid = await restore(data, password, '2026-12-26');
     expect(jsonEncode(valid), jsonEncode(p));
-    expect(() => restore(data, 'wrong', '2026-12-26'), throwsFormatException);
+    await expectLater(
+      restore(data, 'wrong', '2026-12-26'),
+      throwsFormatException,
+    );
     data[data.length ~/ 2] ^= 1;
-    expect(() => restore(data, password, '2026-12-26'), throwsFormatException);
+    await expectLater(
+      restore(data, password, '2026-12-26'),
+      throwsFormatException,
+    );
+    // A password in another script protects the file as it is typed.
+    final arabic = await backup(p, 'كلمة سرية طويلة', rounds: 2000);
+    await expectLater(
+      restore(arabic, 'كلمة سرية طويله', '2026-12-26'),
+      throwsFormatException,
+    );
+    expect(
+      jsonEncode(await restore(arabic, 'كلمة سرية طويلة', '2026-12-26')),
+      jsonEncode(p),
+    );
+    // Backups made by earlier versions still open.
+    expect(
+      jsonEncode(
+        await restore(legacyBackup(p, password), password, '2026-12-26'),
+      ),
+      jsonEncode(p),
+    );
     expect(p.events.length, 5);
   });
   test('exports and purity', () async {
@@ -125,7 +150,20 @@ void main() {
   test('Locked assessment moved by a calendar correction stays unique', () {
     final p = fixture();
     final original = evaluate(p, '2027-05-01').assessments.single;
+    // A payment is what fixes a receipt in place.
     p.locked.add(original);
+    p.events.add(
+      Entry(
+        id: 'part',
+        date: original.date,
+        type: 'Zakat payment',
+        unit: 'EUR',
+        amount: minor('100', 'EUR'),
+        link: original.id,
+        credit: '100',
+        source: 'External',
+      ),
+    );
     p.versions = [
       p.rules.edit({'anchor': shift(original.date, 1)}),
     ];

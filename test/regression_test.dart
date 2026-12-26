@@ -25,7 +25,7 @@ void main() {
     expect(ids, [...ids]..sort());
   });
 
-  test('A backup restores after an import is undone and repeated', () {
+  test('A backup restores after an import is undone and repeated', () async {
     final bytes = File('assets/bank.csv').readAsBytesSync();
     var p = importCsv(Profile(), bytes, 'one');
     p.events.add(
@@ -35,11 +35,15 @@ void main() {
     p = importCsv(p, bytes, 'two');
     expect(p.active.length, 5);
     const password = 'fictional restore passphrase';
-    final copy = restore(backup(p, password), password, '2026-12-28');
+    final copy = await restore(
+      await backup(p, password, rounds: 2000),
+      password,
+      '2026-12-28',
+    );
     expect(jsonEncode(copy), jsonEncode(p));
     p.events.add(p.events.last);
-    expect(
-      () => restore(backup(p, password), password, '2026-12-28'),
+    await expectLater(
+      restore(await backup(p, password, rounds: 2000), password, '2026-12-28'),
       throwsFormatException,
     );
   });
@@ -208,7 +212,7 @@ void main() {
     await tapText(tester, 'Add a price');
     await tapText(tester, 'Save');
     expect(find.byType(AlertDialog), findsOneWidget);
-    expect(find.text('Enter a decimal number'), findsOneWidget);
+    expect(find.text('Enter a number, such as 1250.50'), findsOneWidget);
     await tapText(tester, 'OK');
     expect(find.byType(AlertDialog), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -224,7 +228,7 @@ void main() {
     await tester.pumpAndSettle();
     await tapText(tester, 'Calculation rules');
     expect(find.widgetWithText(TextFormField, '5'), findsOneWidget);
-    await tapText(tester, 'Restore preset');
+    await tapText(tester, 'Reset to this school’s rules');
     expect(find.widgetWithText(TextFormField, '2.5'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });

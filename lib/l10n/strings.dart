@@ -143,22 +143,16 @@ abstract class Strings {
   /// **'Language'**
   String get language;
 
-  /// No description provided for @country.
-  ///
-  /// In en, this message translates to:
-  /// **'Country code'**
-  String get country;
-
   /// No description provided for @zone.
   ///
   /// In en, this message translates to:
-  /// **'Calculation time zone'**
+  /// **'Time zone'**
   String get zone;
 
   /// No description provided for @currency.
   ///
   /// In en, this message translates to:
-  /// **'Reporting currency'**
+  /// **'Main currency'**
   String get currency;
 
   /// No description provided for @next.
@@ -194,7 +188,7 @@ abstract class Strings {
   /// No description provided for @known.
   ///
   /// In en, this message translates to:
-  /// **'I know my zakat anniversary'**
+  /// **'I know my zakat date'**
   String get known;
 
   /// No description provided for @infer.
@@ -326,7 +320,7 @@ abstract class Strings {
   /// No description provided for @below.
   ///
   /// In en, this message translates to:
-  /// **'Below nisab'**
+  /// **'Below the nisab'**
   String get below;
 
   /// No description provided for @needs.
@@ -338,7 +332,7 @@ abstract class Strings {
   /// No description provided for @forecast.
   ///
   /// In en, this message translates to:
-  /// **'Estimated at next review'**
+  /// **'Estimate for your next zakat date'**
   String get forecast;
 
   /// No description provided for @today.
@@ -362,19 +356,19 @@ abstract class Strings {
   /// No description provided for @assets.
   ///
   /// In en, this message translates to:
-  /// **'Included assets'**
+  /// **'Savings counted'**
   String get assets;
 
   /// No description provided for @debts.
   ///
   /// In en, this message translates to:
-  /// **'Deductible debts'**
+  /// **'Debts deducted'**
   String get debts;
 
   /// No description provided for @net.
   ///
   /// In en, this message translates to:
-  /// **'Net eligible wealth'**
+  /// **'Wealth counted for zakat'**
   String get net;
 
   /// No description provided for @nisab.
@@ -386,7 +380,7 @@ abstract class Strings {
   /// No description provided for @margin.
   ///
   /// In en, this message translates to:
-  /// **'Margin'**
+  /// **'Difference from the nisab'**
   String get margin;
 
   /// No description provided for @monthly.
@@ -428,13 +422,13 @@ abstract class Strings {
   /// No description provided for @prices.
   ///
   /// In en, this message translates to:
-  /// **'Prices & exchange rates'**
+  /// **'Prices and exchange rates'**
   String get prices;
 
   /// No description provided for @importCsv.
   ///
   /// In en, this message translates to:
-  /// **'Import CSV'**
+  /// **'Import a CSV file'**
   String get importCsv;
 
   /// No description provided for @backup.
@@ -458,7 +452,7 @@ abstract class Strings {
   /// No description provided for @sources.
   ///
   /// In en, this message translates to:
-  /// **'Sources & glossary'**
+  /// **'Sources and glossary'**
   String get sources;
 
   /// No description provided for @empty.
@@ -470,7 +464,7 @@ abstract class Strings {
   /// No description provided for @undo.
   ///
   /// In en, this message translates to:
-  /// **'Undo'**
+  /// **'Remove entry'**
   String get undo;
 
   /// No description provided for @why.
@@ -482,13 +476,13 @@ abstract class Strings {
   /// No description provided for @comparison.
   ///
   /// In en, this message translates to:
-  /// **'Compare methods'**
+  /// **'Compare the schools'**
   String get comparison;
 
   /// No description provided for @preview.
   ///
   /// In en, this message translates to:
-  /// **'Preview impact'**
+  /// **'Preview the change'**
   String get preview;
 
   /// No description provided for @name.
@@ -506,25 +500,25 @@ abstract class Strings {
   /// No description provided for @separate.
   ///
   /// In en, this message translates to:
-  /// **'Each addition has its own anniversary'**
+  /// **'Each addition has its own zakat date'**
   String get separate;
 
   /// No description provided for @combined.
   ///
   /// In en, this message translates to:
-  /// **'One annual date'**
+  /// **'One zakat date for everything'**
   String get combined;
 
   /// No description provided for @continuous.
   ///
   /// In en, this message translates to:
-  /// **'Continuous threshold'**
+  /// **'Stay above the nisab all year'**
   String get continuous;
 
   /// No description provided for @ends.
   ///
   /// In en, this message translates to:
-  /// **'Start and end checks'**
+  /// **'Check the nisab at the start and end of the year'**
   String get ends;
 }
 

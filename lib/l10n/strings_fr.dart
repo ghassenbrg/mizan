@@ -24,19 +24,17 @@ class StringsFr extends Strings {
   String get welcome => 'Votre profil';
 
   @override
-  String get intro => 'Suivez votre zakat sur cet appareil, en privé.';
+  String get intro =>
+      'Suivez votre zakat en toute confidentialité, sur cet appareil.';
 
   @override
   String get language => 'Langue';
 
   @override
-  String get country => 'Code pays';
-
-  @override
   String get zone => 'Fuseau horaire';
 
   @override
-  String get currency => 'Devise de référence';
+  String get currency => 'Devise principale';
 
   @override
   String get next => 'Continuer';
@@ -54,10 +52,10 @@ class StringsFr extends Strings {
   String get when => 'Point de départ';
 
   @override
-  String get known => 'Je connais ma date annuelle';
+  String get known => 'Je connais ma date de zakat';
 
   @override
-  String get infer => 'Déduire de mon historique';
+  String get infer => 'La déduire de mon historique';
 
   @override
   String get now => 'Commencer aujourd’hui';
@@ -78,26 +76,26 @@ class StringsFr extends Strings {
   String get account => 'Ajouter un compte';
 
   @override
-  String get bill => 'Ajouter une facture';
+  String get bill => 'Ajouter un relevé de carte';
 
   @override
   String get quote => 'Ajouter un cours';
 
   @override
-  String get gold => 'Saisir le cours de l’or';
+  String get gold => 'Ajouter un cours de l’or';
 
   @override
   String get entry => 'Ajouter une opération';
 
   @override
-  String get history => 'Paiements';
+  String get history => 'Historique des paiements';
 
   @override
   String get pay => 'Enregistrer un paiement';
 
   @override
   String get record =>
-      'Enregistrez uniquement les paiements déjà effectués. Mizan ne transfère aucun fonds.';
+      'N’enregistrez que les paiements déjà effectués. Mizan ne transfère jamais d’argent.';
 
   @override
   String get amount => 'Montant';
@@ -127,34 +125,34 @@ class StringsFr extends Strings {
   String get needs => 'À vérifier';
 
   @override
-  String get forecast => 'Estimation à la prochaine échéance';
+  String get forecast => 'Estimation à votre prochaine date de zakat';
 
   @override
-  String get today => 'Aux cours actuels';
+  String get today => 'Aux cours du jour';
 
   @override
   String get year => 'Votre année de zakat';
 
   @override
-  String get summary => 'Bilan';
+  String get summary => 'Récapitulatif du patrimoine';
 
   @override
-  String get assets => 'Avoirs inclus';
+  String get assets => 'Épargne prise en compte';
 
   @override
-  String get debts => 'Dettes déductibles';
+  String get debts => 'Dettes déduites';
 
   @override
-  String get net => 'Patrimoine net';
+  String get net => 'Patrimoine retenu pour la zakat';
 
   @override
   String get nisab => 'Nisab';
 
   @override
-  String get margin => 'Écart';
+  String get margin => 'Écart par rapport au nisab';
 
   @override
-  String get monthly => 'Bilan mensuel';
+  String get monthly => 'Point mensuel';
 
   @override
   String get accounts => 'Comptes';
@@ -172,19 +170,19 @@ class StringsFr extends Strings {
   String get show => 'Afficher les montants';
 
   @override
-  String get prices => 'Cours et devises';
+  String get prices => 'Cours et taux de change';
 
   @override
-  String get importCsv => 'Importer un CSV';
+  String get importCsv => 'Importer un fichier CSV';
 
   @override
   String get backup => 'Sauvegarde chiffrée';
 
   @override
-  String get restore => 'Restaurer';
+  String get restore => 'Restaurer une sauvegarde';
 
   @override
-  String get export => 'Exporter le bilan';
+  String get export => 'Exporter le récapitulatif';
 
   @override
   String get sources => 'Sources et glossaire';
@@ -193,16 +191,16 @@ class StringsFr extends Strings {
   String get empty => 'Aucune opération';
 
   @override
-  String get undo => 'Annuler l’opération';
+  String get undo => 'Retirer l’opération';
 
   @override
-  String get why => 'Pourquoi cette date ?';
+  String get why => 'Pourquoi cette date ?';
 
   @override
-  String get comparison => 'Comparer les méthodes';
+  String get comparison => 'Comparer les écoles';
 
   @override
-  String get preview => 'Aperçu des changements';
+  String get preview => 'Aperçu de la modification';
 
   @override
   String get name => 'Nom du compte';
@@ -211,14 +209,14 @@ class StringsFr extends Strings {
   String get opening => 'Solde initial';
 
   @override
-  String get separate => 'Une date par apport';
+  String get separate => 'Chaque apport a sa propre date de zakat';
 
   @override
-  String get combined => 'Une date annuelle';
+  String get combined => 'Une seule date de zakat pour toute l’épargne';
 
   @override
-  String get continuous => 'Seuil continu';
+  String get continuous => 'Rester au-dessus du nisab toute l’année';
 
   @override
-  String get ends => 'Seuil au début et à la fin';
+  String get ends => 'Vérifier le nisab au début et à la fin de l’année';
 }

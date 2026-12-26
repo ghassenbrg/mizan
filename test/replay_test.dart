@@ -199,9 +199,23 @@ void main() {
     p.versions = [
       p.rules.edit({'rate': '0.05'}),
     ];
+    // Nothing is paid yet, so the receipt follows the journal.
+    expect(run(p).corrections, isEmpty);
+    expect(run(p).assessments.single.amount, '500');
+    // Once a payment counts towards it, the receipt stays as it was.
+    p.events.add(
+      row(
+        y1,
+        'Zakat payment',
+        '100',
+        id: '',
+        link: 'period-$y1',
+      ).edit({'credit': '100'}),
+    );
     final r = run(p);
     expect(r.corrections, isNotEmpty);
     expect(r.assessments.single.amount, '250');
+    expect(r.outstanding('EUR'), q('150'));
   });
   test('T19 round trips, day 30 and restart', () {
     const r = Rules();

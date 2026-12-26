@@ -160,11 +160,17 @@ class Rules {
     adjustment: adjustment,
     calendar: calendar,
     effective: effective,
+    // Hanafi texts weigh the nisab as 20 mithqal and 200 dirham at 87.48 g
+    // and 612.36 g, and most Hanafi fatwa uses silver for cash.
+    basis: name == 'Hanafi' ? 'Silver' : 'Gold',
+    grams: name == 'Hanafi' ? '87.48' : '85',
+    silver: name == 'Hanafi' ? '612.36' : '595',
     combined: name == 'Hanafi',
     continuous: name != 'Hanafi',
+    // Only the Maliki rule sets a debt against other assets first.
     debt: switch (name) {
       'Shafi‘i' => 'None',
-      'Hanafi' => 'Immediate',
+      'Hanafi' || 'Hanbali' => 'Immediate',
       _ => 'Uncovered',
     },
   );
@@ -507,7 +513,14 @@ class Profile {
     hour = j['hour'];
     leads = List<int>.from(j['leads']);
     versions = (j['versions'] as List).cast<Json>().map(Rules.read).toList();
-    accounts = (j['accounts'] as List).cast<Json>().map(Account.read).toList();
+    // An earlier import could add a second account under an ID already in
+    // use. The first is the one the owner edited, so that one is kept.
+    final seen = <String>{};
+    accounts = (j['accounts'] as List)
+        .cast<Json>()
+        .map(Account.read)
+        .where((a) => seen.add(a.id))
+        .toList();
     events = (j['events'] as List).cast<Json>().map(Entry.read).toList();
     prices = (j['prices'] as List).cast<Json>().map(Quote.read).toList();
     locked = (j['locked'] as List).cast<Json>().map(Assessment.read).toList();

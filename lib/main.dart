@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:local_auth/local_auth.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest_all.dart' as zones;
 import 'controller.dart';
 import 'data/store.dart';
 import 'services/mobile.dart';
 import 'domain/models.dart';
+import 'l10n/labels.dart';
 import 'l10n/strings.dart';
 import 'ui/shell.dart';
 
@@ -27,6 +29,15 @@ const places = {
   'IE': ('Europe/Dublin', 'EUR'),
   'FI': ('Europe/Helsinki', 'EUR'),
   'GR': ('Europe/Athens', 'EUR'),
+  'BG': ('Europe/Sofia', 'EUR'),
+  'HR': ('Europe/Zagreb', 'EUR'),
+  'CY': ('Asia/Nicosia', 'EUR'),
+  'EE': ('Europe/Tallinn', 'EUR'),
+  'LV': ('Europe/Riga', 'EUR'),
+  'LT': ('Europe/Vilnius', 'EUR'),
+  'MT': ('Europe/Malta', 'EUR'),
+  'SK': ('Europe/Bratislava', 'EUR'),
+  'SI': ('Europe/Ljubljana', 'EUR'),
   'CH': ('Europe/Zurich', 'CHF'),
   'SE': ('Europe/Stockholm', 'SEK'),
   'NO': ('Europe/Oslo', 'NOK'),
@@ -76,50 +87,198 @@ Future<void> main() async {
   await launch();
 }
 
-Future<void> launch() async {
+/// The phone's own zone, which can differ from its region setting.
+Future<String?> deviceZone() async {
   try {
-    final device = WidgetsBinding.instance.platformDispatcher.locale;
+    final id = (await FlutterTimezone.getLocalTimezone()).identifier;
+    return tz.timeZoneDatabase.locations.containsKey(id) ? id : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<void> launch() async {
+  final device = WidgetsBinding.instance.platformDispatcher.locale;
+  final lang = ['ja', 'ar', 'fr'].contains(device.languageCode)
+      ? device.languageCode
+      : 'en';
+  try {
     final region = device.countryCode ?? '';
-    final country = RegExp(r'^[A-Z]{2}$').hasMatch(region) ? region : 'US';
+    final zone = await deviceZone();
+    // A language set without a region says nothing about the currency, so
+    // fall back to the country whose time zone the phone is in.
+    final country = places.containsKey(region)
+        ? region
+        : places.entries.where((e) => e.value.$1 == zone).firstOrNull?.key ??
+              (RegExp(r'^[A-Z]{2}$').hasMatch(region) ? region : 'US');
     final p = Profile()
-      ..lang = ['ja', 'ar', 'fr'].contains(device.languageCode)
-          ? device.languageCode
-          : 'en'
+      ..lang = lang
       ..versions = [
         Rules(
           country: country,
           base: currencyFor(country),
-          zone: zoneFor(country) ?? 'UTC',
+          zone: zone ?? zoneFor(country) ?? 'UTC',
         ),
       ];
     final c = Controller(await Journal.open(), p, alerts: Alerts());
     await c.open();
     runApp(Mizan(c));
-  } catch (_) {
-    runApp(
-      const MaterialApp(
-        home: Scaffold(
+  } catch (e) {
+    runApp(Recovery(lang, lost: e is Unreadable));
+  }
+}
+
+/// Shown when the saved journal cannot be opened.
+class Recovery extends StatelessWidget {
+  final String lang;
+  final bool lost;
+  const Recovery(this.lang, {super.key, required this.lost});
+  String tr(String key) => localize(lang, key);
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: palette(false),
+    darkTheme: palette(true),
+    home: Builder(
+      builder: (context) => Directionality(
+        textDirection: lang == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+        child: Scaffold(
           body: SafeArea(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Could not open the local journal. Unlock your device and try again.',
-                    textAlign: TextAlign.center,
-                  ),
-                  SizedBox(height: 16),
-                  FilledButton(onPressed: launch, child: Text('Try again')),
-                ],
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Center(child: Rosette(size: 56)),
+                    const SizedBox(height: 24),
+                    Text(
+                      tr(
+                        lost
+                            ? 'The journal saved on this phone cannot be opened, because its key is not on this device. This happens after moving to a new phone.'
+                            : 'Mizan could not open your journal. Unlock your phone and try again.',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 16, height: 1.4),
+                    ),
+                    const SizedBox(height: 12),
+                    if (lost)
+                      Text(
+                        tr(
+                          'Start again here, then restore your encrypted backup from the first screen.',
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    const SizedBox(height: 24),
+                    // Always offered: a locked phone can look like a lost key.
+                    FilledButton(
+                      onPressed: launch,
+                      child: Text(tr('Try again')),
+                    ),
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: Theme.of(context).colorScheme.error,
+                      ),
+                      onPressed: () async {
+                        final sure = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: Text(tr('Erase and start again?')),
+                            content: Text(
+                              tr(
+                                'The unreadable journal on this phone is erased. This cannot be undone.',
+                              ),
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx, false),
+                                child: Text(tr('Cancel')),
+                              ),
+                              FilledButton(
+                                onPressed: () => Navigator.pop(ctx, true),
+                                child: Text(tr('Erase')),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (sure != true) return;
+                        try {
+                          await Journal.reset();
+                        } catch (_) {
+                          // Launching again reports what is still wrong.
+                        }
+                        await launch();
+                      },
+                      child: Text(tr('Erase and start again')),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
+}
+
+ThemeData palette(bool dark) {
+  final canvas = dark ? const Color(0xff081d17) : const Color(0xfff8f8f4);
+  final color =
+      ColorScheme.fromSeed(
+        seedColor: green,
+        brightness: dark ? Brightness.dark : Brightness.light,
+      ).copyWith(
+        primary: dark ? const Color(0xff8be2bb) : green,
+        surface: dark ? const Color(0xff132c24) : Colors.white,
+        onSurface: dark ? const Color(0xffedf9f1) : ink,
+      );
+  final t = ThemeData(useMaterial3: true, colorScheme: color);
+  return t.copyWith(
+    scaffoldBackgroundColor: canvas,
+    textTheme: t.textTheme.apply(
+      bodyColor: color.onSurface,
+      displayColor: color.onSurface,
+    ),
+    appBarTheme: AppBarTheme(
+      backgroundColor: canvas,
+      scrolledUnderElevation: 0,
+      centerTitle: false,
+      titleTextStyle: t.textTheme.titleLarge!.copyWith(
+        color: color.onSurface,
+        fontSize: 22,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+    // Sheets, dialogs and menus use the same surfaces as the pages.
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: canvas,
+      surfaceTintColor: Colors.transparent,
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: color.surface,
+      surfaceTintColor: Colors.transparent,
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: color.surface,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: color.outlineVariant),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(48, 54),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        textStyle: t.textTheme.labelLarge!.copyWith(
+          fontWeight: FontWeight.w600,
+          fontSize: 16,
+        ),
+      ),
+    ),
+    dividerColor: color.outlineVariant.withValues(alpha: .5),
+  );
 }
 
 class Mizan extends StatefulWidget {
@@ -161,9 +320,16 @@ class _MizanState extends State<Mizan> with WidgetsBindingObserver {
     authenticating = true;
     var ok = false;
     try {
-      ok = await LocalAuthentication().authenticate(
-        localizedReason: 'Unlock Mizan',
-      );
+      ok = await verify(c.p.lang, 'Unlock Mizan');
+    } on FormatException {
+      // The phone no longer has a passcode, so there is nothing to check
+      // against. Removing a passcode already needs the passcode.
+      ok = true;
+      try {
+        await c.save(c.p.copy()..lock = false, 'Device lock');
+      } catch (_) {
+        // The journal still opens. The lock can be turned off in Settings.
+      }
     } catch (_) {
       // Reported below. The journal stays covered.
     } finally {
@@ -177,61 +343,6 @@ class _MizanState extends State<Mizan> with WidgetsBindingObserver {
     }
   }
 
-  ThemeData theme(bool dark) {
-    final color =
-        ColorScheme.fromSeed(
-          seedColor: green,
-          brightness: dark ? Brightness.dark : Brightness.light,
-        ).copyWith(
-          primary: dark ? const Color(0xff8be2bb) : green,
-          surface: dark ? const Color(0xff132c24) : Colors.white,
-          onSurface: dark ? const Color(0xffedf9f1) : ink,
-        );
-    final t = ThemeData(useMaterial3: true, colorScheme: color);
-    return t.copyWith(
-      scaffoldBackgroundColor: dark
-          ? const Color(0xff081d17)
-          : const Color(0xfff8f8f4),
-      textTheme: t.textTheme.apply(
-        bodyColor: color.onSurface,
-        displayColor: color.onSurface,
-      ),
-      appBarTheme: AppBarTheme(
-        backgroundColor: dark
-            ? const Color(0xff081d17)
-            : const Color(0xfff8f8f4),
-        scrolledUnderElevation: 0,
-        centerTitle: false,
-        titleTextStyle: t.textTheme.titleLarge!.copyWith(
-          color: color.onSurface,
-          fontSize: 22,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: color.surface,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: color.outlineVariant),
-        ),
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          minimumSize: const Size(48, 54),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          textStyle: t.textTheme.labelLarge!.copyWith(
-            fontWeight: FontWeight.w600,
-            fontSize: 16,
-          ),
-        ),
-      ),
-      dividerColor: color.outlineVariant.withValues(alpha: .5),
-    );
-  }
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: c,
@@ -241,8 +352,8 @@ class _MizanState extends State<Mizan> with WidgetsBindingObserver {
       locale: Locale(c.p.lang),
       supportedLocales: Strings.supportedLocales,
       localizationsDelegates: Strings.localizationsDelegates,
-      theme: theme(false),
-      darkTheme: theme(true),
+      theme: palette(false),
+      darkTheme: palette(true),
       home: Shell(c, key: ValueKey(c.id)),
       builder: (context, child) => Stack(
         fit: StackFit.expand,
@@ -258,15 +369,18 @@ class _MizanState extends State<Mizan> with WidgetsBindingObserver {
                         children: [
                           FilledButton.tonal(
                             onPressed: unlock,
-                            child: const Text('Unlock Mizan'),
+                            child: Text(localize(c.p.lang, 'Unlock Mizan')),
                           ),
                           if (failed)
-                            const Padding(
-                              padding: EdgeInsets.all(24),
+                            Padding(
+                              padding: const EdgeInsets.all(24),
                               child: Text(
-                                'Could not verify you. Check the screen lock in your device settings and try again.',
+                                localize(
+                                  c.p.lang,
+                                  'That did not work. Try again.',
+                                ),
                                 textAlign: TextAlign.center,
-                                style: TextStyle(color: Colors.white),
+                                style: const TextStyle(color: Colors.white),
                               ),
                             ),
                         ],

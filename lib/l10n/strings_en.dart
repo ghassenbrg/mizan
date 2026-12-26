@@ -30,13 +30,10 @@ class StringsEn extends Strings {
   String get language => 'Language';
 
   @override
-  String get country => 'Country code';
+  String get zone => 'Time zone';
 
   @override
-  String get zone => 'Calculation time zone';
-
-  @override
-  String get currency => 'Reporting currency';
+  String get currency => 'Main currency';
 
   @override
   String get next => 'Continue';
@@ -54,7 +51,7 @@ class StringsEn extends Strings {
   String get when => 'Choose a starting point';
 
   @override
-  String get known => 'I know my zakat anniversary';
+  String get known => 'I know my zakat date';
 
   @override
   String get infer => 'Find it from my history';
@@ -121,13 +118,13 @@ class StringsEn extends Strings {
   String get paid => 'Paid';
 
   @override
-  String get below => 'Below nisab';
+  String get below => 'Below the nisab';
 
   @override
   String get needs => 'Needs review';
 
   @override
-  String get forecast => 'Estimated at next review';
+  String get forecast => 'Estimate for your next zakat date';
 
   @override
   String get today => 'At today’s prices';
@@ -139,19 +136,19 @@ class StringsEn extends Strings {
   String get summary => 'Wealth summary';
 
   @override
-  String get assets => 'Included assets';
+  String get assets => 'Savings counted';
 
   @override
-  String get debts => 'Deductible debts';
+  String get debts => 'Debts deducted';
 
   @override
-  String get net => 'Net eligible wealth';
+  String get net => 'Wealth counted for zakat';
 
   @override
   String get nisab => 'Nisab';
 
   @override
-  String get margin => 'Margin';
+  String get margin => 'Difference from the nisab';
 
   @override
   String get monthly => 'Monthly check-in';
@@ -172,10 +169,10 @@ class StringsEn extends Strings {
   String get show => 'Show amounts';
 
   @override
-  String get prices => 'Prices & exchange rates';
+  String get prices => 'Prices and exchange rates';
 
   @override
-  String get importCsv => 'Import CSV';
+  String get importCsv => 'Import a CSV file';
 
   @override
   String get backup => 'Encrypted backup';
@@ -187,22 +184,22 @@ class StringsEn extends Strings {
   String get export => 'Export summary';
 
   @override
-  String get sources => 'Sources & glossary';
+  String get sources => 'Sources and glossary';
 
   @override
   String get empty => 'No entries yet';
 
   @override
-  String get undo => 'Undo';
+  String get undo => 'Remove entry';
 
   @override
   String get why => 'Why this date?';
 
   @override
-  String get comparison => 'Compare methods';
+  String get comparison => 'Compare the schools';
 
   @override
-  String get preview => 'Preview impact';
+  String get preview => 'Preview the change';
 
   @override
   String get name => 'Account name';
@@ -211,14 +208,14 @@ class StringsEn extends Strings {
   String get opening => 'Opening balance';
 
   @override
-  String get separate => 'Each addition has its own anniversary';
+  String get separate => 'Each addition has its own zakat date';
 
   @override
-  String get combined => 'One annual date';
+  String get combined => 'One zakat date for everything';
 
   @override
-  String get continuous => 'Continuous threshold';
+  String get continuous => 'Stay above the nisab all year';
 
   @override
-  String get ends => 'Start and end checks';
+  String get ends => 'Check the nisab at the start and end of the year';
 }

@@ -24,19 +24,16 @@ class StringsAr extends Strings {
   String get welcome => 'خصّص ميزان';
 
   @override
-  String get intro => 'تابع زكاة المال بخصوصية على جهازك.';
+  String get intro => 'تابع زكاة مالك بخصوصية، على هذا الجهاز.';
 
   @override
   String get language => 'اللغة';
 
   @override
-  String get country => 'رمز البلد';
+  String get zone => 'المنطقة الزمنية';
 
   @override
-  String get zone => 'المنطقة الزمنية للحساب';
-
-  @override
-  String get currency => 'عملة الحساب';
+  String get currency => 'العملة الرئيسية';
 
   @override
   String get next => 'متابعة';
@@ -45,28 +42,28 @@ class StringsAr extends Strings {
   String get skip => 'استخدام الإعدادات المقترحة';
 
   @override
-  String get demo => 'تجربة العرض';
+  String get demo => 'استكشاف العرض التجريبي';
 
   @override
-  String get method => 'اختر طريقة الحساب';
+  String get method => 'اختر طريقة حساب الزكاة';
 
   @override
   String get when => 'اختر نقطة البداية';
 
   @override
-  String get known => 'أعرف تاريخ حولي';
+  String get known => 'أعرف موعد زكاتي';
 
   @override
   String get infer => 'تحديده من سجلي';
 
   @override
-  String get now => 'البدء من اليوم';
+  String get now => 'بدء المتابعة من اليوم';
 
   @override
   String get addWealth => 'أضف أموالك';
 
   @override
-  String get review => 'مراجعة الحساب';
+  String get review => 'مراجعة حساب الزكاة';
 
   @override
   String get save => 'حفظ';
@@ -84,10 +81,10 @@ class StringsAr extends Strings {
   String get quote => 'إضافة سعر';
 
   @override
-  String get gold => 'أضف سعر الذهب';
+  String get gold => 'إضافة سعر الذهب';
 
   @override
-  String get entry => 'إضافة حركة';
+  String get entry => 'إضافة قيد';
 
   @override
   String get history => 'سجل المدفوعات';
@@ -96,7 +93,7 @@ class StringsAr extends Strings {
   String get pay => 'تسجيل دفعة';
 
   @override
-  String get record => 'سجّل ما دفعته سابقًا فقط. ميزان لا يحوّل الأموال.';
+  String get record => 'سجّل فقط ما دفعته فعلًا. ميزان لا يحوّل أي مال.';
 
   @override
   String get amount => 'المبلغ';
@@ -126,7 +123,7 @@ class StringsAr extends Strings {
   String get needs => 'يحتاج إلى مراجعة';
 
   @override
-  String get forecast => 'التقدير عند المراجعة القادمة';
+  String get forecast => 'تقدير الزكاة في موعدها القادم';
 
   @override
   String get today => 'بأسعار اليوم';
@@ -138,28 +135,28 @@ class StringsAr extends Strings {
   String get summary => 'ملخص الأموال';
 
   @override
-  String get assets => 'الأموال المشمولة';
+  String get assets => 'المدخرات المحتسبة';
 
   @override
-  String get debts => 'الديون القابلة للخصم';
+  String get debts => 'الديون المخصومة';
 
   @override
-  String get net => 'صافي المال الزكوي';
+  String get net => 'المال المحتسب للزكاة';
 
   @override
   String get nisab => 'النصاب';
 
   @override
-  String get margin => 'الفرق';
+  String get margin => 'الفرق عن النصاب';
 
   @override
-  String get monthly => 'مراجعة شهرية';
+  String get monthly => 'المراجعة الشهرية';
 
   @override
   String get accounts => 'الحسابات';
 
   @override
-  String get rules => 'قواعد الحساب';
+  String get rules => 'قواعد حساب الزكاة';
 
   @override
   String get reminders => 'التذكيرات';
@@ -171,16 +168,16 @@ class StringsAr extends Strings {
   String get show => 'إظهار المبالغ';
 
   @override
-  String get prices => 'الأسعار والصرف';
+  String get prices => 'الأسعار وأسعار الصرف';
 
   @override
-  String get importCsv => 'استيراد CSV';
+  String get importCsv => 'استيراد ملف CSV';
 
   @override
   String get backup => 'نسخة احتياطية مشفرة';
 
   @override
-  String get restore => 'استعادة النسخة';
+  String get restore => 'استعادة نسخة احتياطية';
 
   @override
   String get export => 'تصدير الملخص';
@@ -189,19 +186,19 @@ class StringsAr extends Strings {
   String get sources => 'المصادر والمصطلحات';
 
   @override
-  String get empty => 'لا توجد قيود';
+  String get empty => 'لا توجد قيود بعد';
 
   @override
-  String get undo => 'تراجع';
+  String get undo => 'إزالة القيد';
 
   @override
-  String get why => 'لماذا هذا التاريخ؟';
+  String get why => 'لماذا هذا الموعد؟';
 
   @override
-  String get comparison => 'مقارنة الطرق';
+  String get comparison => 'مقارنة المذاهب';
 
   @override
-  String get preview => 'معاينة الأثر';
+  String get preview => 'معاينة التغيير';
 
   @override
   String get name => 'اسم الحساب';
@@ -210,14 +207,14 @@ class StringsAr extends Strings {
   String get opening => 'الرصيد الافتتاحي';
 
   @override
-  String get separate => 'حول مستقل لكل إضافة';
+  String get separate => 'لكل إضافة موعد زكاة مستقل';
 
   @override
-  String get combined => 'موعد سنوي واحد';
+  String get combined => 'موعد زكاة واحد للمال كله';
 
   @override
-  String get continuous => 'استمرار النصاب';
+  String get continuous => 'اشتراط بقاء النصاب طوال الحول';
 
   @override
-  String get ends => 'النصاب أول الحول وآخره';
+  String get ends => 'اعتبار النصاب في أول الحول وآخره';
 }

@@ -13,12 +13,13 @@ String uid() {
   return '${_last = now > _last ? now : _last + 1}';
 }
 
-Profile demo(String d) {
+/// Sample data, dated in the phone's own time zone.
+Profile demo(String d, [String zone = 'Asia/Tokyo']) {
   final first = shift(d, -610);
   return Profile()
     ..ready = true
     ..masked = false
-    ..versions = [const Rules(fresh: 800)]
+    ..versions = [Rules(fresh: 800, zone: zone)]
     ..accounts = [
       const Account(id: 'bank', name: 'Everyday savings', unit: 'JPY'),
       const Account(id: 'cash', name: 'Euro wallet', unit: 'EUR', kind: 'Cash'),
@@ -112,21 +113,40 @@ class Controller extends ChangeNotifier {
   String id = 'personal';
   Future<void> open([String key = 'personal']) async {
     final loaded = await db.load(key);
+    // A journal that starts now keeps the language already on screen.
+    final lang = p.lang;
     id = key;
     tab = 0;
     revision = loaded?.$2 ?? 0;
     p =
         loaded?.$1 ??
-        (key == 'demo' ? demo(frozen ?? today(const Rules())) : initial.copy());
+        (key == 'demo'
+            ? demo(frozen ?? today(initial.rules), initial.rules.zone)
+            : initial.copy());
+    if (loaded == null) p.lang = lang;
     locked = p.lock;
     result = evaluate(p, date);
     if (key == 'demo' && loaded == null) await save(p, 'Demo');
+    await remind();
     notifyListeners();
+  }
+
+  /// Reminders are planned a year ahead, so they are renewed whenever the
+  /// journal opens or the day changes, not only on a save.
+  Future<void> remind() async {
+    if (id != 'personal' || !p.notifications) return;
+    try {
+      await alerts?.sync(p, result);
+      alertsFailed = false;
+    } catch (_) {
+      alertsFailed = true;
+    }
   }
 
   void refresh() {
     if (result.now.date != date) {
       result = evaluate(p, date);
+      remind();
       notifyListeners();
     }
   }
@@ -153,9 +173,14 @@ class Controller extends ChangeNotifier {
       final next = draft.copy()
         ..audit.add('${DateTime.now().toUtc().toIso8601String()} · $action');
       final report = evaluate(next, frozen ?? today(next.rules));
+      // Keep a fixed copy of each receipt that a payment counts towards.
+      next.locked.removeWhere((a) => !report.applied.containsKey(a.id));
       if (next.ready) {
         for (final a in report.assessments) {
-          if (!next.locked.any((x) => x.id == a.id)) next.locked.add(a);
+          if (report.applied.containsKey(a.id) &&
+              !next.locked.any((x) => x.id == a.id)) {
+            next.locked.add(a);
+          }
         }
       }
       await db.save(id, next, revision);
@@ -205,6 +230,19 @@ class Controller extends ChangeNotifier {
       }
     }
     await save(draft, 'Record payment', expected: expected);
+  }
+
+  /// Replaces the personal journal with a restored backup, from any screen.
+  Future<void> adopt(Profile restored) async {
+    if (busy) throw StateError('Reopen and try again');
+    if (id != 'personal') {
+      final loaded = await db.load('personal');
+      id = 'personal';
+      revision = loaded?.$2 ?? 0;
+      p = loaded?.$1 ?? initial.copy();
+    }
+    tab = 0;
+    await save(restored, 'Restore', replace: true);
   }
 
   Future<void> erase() async {

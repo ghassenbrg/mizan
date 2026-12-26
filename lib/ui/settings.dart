@@ -2,11 +2,14 @@ part of 'shell.dart';
 
 extension _Settings on _Shell {
   Widget settings() => stack([
-    if (c.id == 'demo') button('Leave demo', () => guard(() => c.open())),
+    if (c.id == 'demo') ...[
+      button('Leave demo', () => guard(() => c.open())),
+      pad,
+    ],
     group([
       row(
         t.language,
-        sub: '${p.lang} · $base · ${rules.zone}',
+        sub: '${languageName(p.lang)} · $base · ${zoneName(rules.zone)}',
         icon: Icons.language,
         tap: profile,
       ),
@@ -30,30 +33,48 @@ extension _Settings on _Shell {
       'Device lock',
       p.lock,
       (v) => guard(() async {
-        if (await LocalAuthentication().authenticate(
-          localizedReason: 'Confirm device lock',
-        )) {
+        if (await verify(p.lang, 'Confirm it is you')) {
           await c.save(p.copy()..lock = v, 'Device lock');
         }
       }),
+      sub: 'Ask for Face ID, fingerprint or your passcode when Mizan opens.',
     ),
     hint(
-      'Encrypted on this device. Keep a password-protected backup before reinstalling or switching phones.',
+      'Your journal is encrypted and stays on this phone. Save an encrypted backup before you change or reset your phone.',
     ),
     group([
-      row(t.importCsv, icon: Icons.upload_file, tap: importFile),
-      row(t.export, icon: Icons.ios_share, tap: export),
       row(t.backup, icon: Icons.lock_outline, tap: () => archive(false)),
       row(t.restore, icon: Icons.restart_alt, tap: () => archive(true)),
+      row(t.importCsv, icon: Icons.upload_file, tap: importFile),
+      row(t.export, icon: Icons.ios_share, tap: export),
+    ]),
+    heading('About'),
+    group([
+      row('Privacy policy', icon: Icons.privacy_tip_outlined, tap: policy),
+      row(
+        'About Mizan',
+        sub: tr('Version {0}', [version]),
+        icon: Icons.info_outline,
+        tap: about,
+      ),
       row(
         'Audit log',
         icon: Icons.history,
         tap: () => page(
           'Audit log',
           (_) => [
-            for (final s in p.audit.reversed) hint(s),
+            hint(
+              'A technical record of every change, kept for your reference.',
+            ),
+            for (final s in p.audit.reversed)
+              hint(switch (s.split(' · ')) {
+                [final stamp, final action] when action.startsWith('Import ') =>
+                  '$stamp · ${tr('Import')}${action.substring(6)}',
+                [final stamp, final action] => '$stamp · ${tr(action)}',
+                _ => s,
+              }),
             for (final e in p.events.reversed)
-              row(e.type, sub: '${e.date} · ${e.id}'),
+              row(e.type, sub: '${short(e.date)} · ${e.id}'),
             for (final r in p.versions) row(r.school, sub: r.effective),
           ],
         ),
@@ -65,16 +86,83 @@ extension _Settings on _Shell {
       c.id == 'demo' ? 'Discard demo' : 'Delete profile',
       () => guard(() async {
         if (await confirm(
-          'Delete profile?',
-          'This removes this journal and its device key. Save an encrypted backup first if you need it later.',
+          c.id == 'demo' ? 'Discard the demo?' : 'Delete your journal?',
+          tr(
+            c.id == 'demo'
+                ? 'The demo data is removed. Your own journal is not affected.'
+                : 'Everything you recorded is erased from this phone and cannot be recovered. Save an encrypted backup first if you may need it.',
+          ),
           action: 'Delete',
+          danger: true,
         )) {
           step = 0;
           await c.erase();
         }
       }),
+      danger: true,
     ),
   ]);
+  Future<void> policy() => page(
+    'Privacy policy',
+    (_) => [
+      hint(
+        'Mizan keeps your journal on this phone only. There is no account, no server, no advertising and no analytics.',
+      ),
+      hint(
+        'Your entries are encrypted with a key kept in this phone’s secure storage. Nobody else, including the developer, can read them.',
+      ),
+      hint(
+        'Mizan uses the internet only when you ask for an exchange rate. It then downloads a public file of rates from the European Central Bank. Nothing about you or your money is sent. As with any website, the bank’s server sees your network address.',
+      ),
+      hint(
+        'Reminders are scheduled on this phone. Backups and exports are files that you save where you choose. A backup is encrypted with your password. A PDF or CSV export is not encrypted.',
+      ),
+      hint(
+        'Deleting your journal in Settings erases your data from this phone.',
+      ),
+      const SelectableText(
+        'github.com/ghassenbrg/mizan/blob/main/docs/PRIVACY.md',
+        textDirection: TextDirection.ltr,
+      ),
+    ],
+  );
+  Future<void> about() => page(
+    'About Mizan',
+    (_) => [
+      Row(
+        children: [
+          Rosette(color: accent, size: 44),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              'Mizan ${ltr(version)}',
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+      pad,
+      hint(
+        'A private journal for the zakat on your savings. Free and open source under the MIT licence.',
+      ),
+      hint(
+        'Mizan gives a personal estimate, not a religious ruling. It is not certified or endorsed by any authority. Ask a scholar you trust about your own case.',
+      ),
+      const SelectableText(
+        'github.com/ghassenbrg/mizan',
+        textDirection: TextDirection.ltr,
+      ),
+      pad,
+      link(
+        'Open-source licences',
+        () => showLicensePage(
+          context: context,
+          applicationName: 'Mizan',
+          applicationVersion: version,
+        ),
+      ),
+    ],
+  );
   Future<void> profile() async {
     final draft = p.copy();
     await page(
@@ -82,7 +170,7 @@ extension _Settings on _Shell {
       (u) => [
         ...profileFields(draft, u),
         button(
-          t.preview,
+          t.save,
           () => guard(() async {
             validate(draft.rules);
             final changed = draft.copy();
@@ -104,11 +192,28 @@ extension _Settings on _Shell {
 
   Future<void> preview(Profile draft) async {
     final after = evaluate(draft, date);
-    String overview(Report x, Rules r) =>
-        '${r.school} · ${r.base}\n${t.net} ${money(x.now.net, r.base)} · ${t.remaining} ${money(x.outstanding(r.base), r.base)}\n${x.next ?? t.needs} · ${money(x.reviews[x.next ?? ""], r.base)}\n${x.gaps.length} open questions';
+    String overview(Report x, Rules r) => [
+      '${tr(r.school)} · ${r.base}',
+      '${t.net}: ${money(x.now.net, r.base)}',
+      '${t.remaining}: ${money(x.outstanding(r.base), r.base)}',
+      x.next == null
+          ? t.needs
+          : '${tr("Next zakat date")}: ${short(x.next!)} · ${money(x.reviews[x.next], r.base)}',
+      if (x.gaps.isNotEmpty) tr('{0} items need review', [x.gaps.length]),
+    ].join('\n');
     if (!await confirm(
       t.preview,
-      '${overview(report, rules)}\n↓\n${overview(after, draft.rules)}\n${after.breaks.join(", ")}\n${p.masked ? "" : after.corrections.join("\n")}\nPast changes may recalculate estimates. Locked receipts stay unchanged. Confirm the date transition.',
+      [
+        '${tr("Now")}\n${overview(report, rules)}',
+        '${tr("After this change")}\n${overview(after, draft.rules)}',
+        if (after.breaks.isNotEmpty)
+          '${tr("Year restarted")}: ${after.breaks.map(short).join(", ")}',
+        if (!p.masked && after.corrections.isNotEmpty)
+          after.corrections.map(issue).join('\n'),
+        tr(
+          'Estimates for past dates may change. Zakat already recorded as due stays as it is.',
+        ),
+      ].join('\n\n'),
       action: 'Save changes',
     )) {
       return;
@@ -131,19 +236,20 @@ extension _Settings on _Shell {
         resets++;
       });
       return [
-        heading('Use preset'),
+        heading('School'),
         ...choices(r, (x) => preset(x.school)),
-        link('Restore preset', () => preset(r.school)),
-        heading('Customise'),
-        select(t.nisab, r.basis, [
-          'Gold',
-          'Silver',
-          'Lower',
-          'Authority',
-        ], (v) => change({'basis': v})),
+        link('Reset to this school’s rules', () => preset(r.school)),
+        heading('Fine-tune'),
+        select(
+          'Nisab measured in',
+          r.basis,
+          const ['Gold', 'Silver', 'Lower', 'Authority'],
+          (v) => change({'basis': v}),
+          display: (v) => nisabName(v, r),
+        ),
         if (['Gold', 'Lower'].contains(r.basis))
           field(
-            'Pure gold · g',
+            'Gold nisab in grams',
             r.grams,
             (s) => r = r.edit({'grams': number(s), 'custom': true}),
             number: true,
@@ -151,18 +257,18 @@ extension _Settings on _Shell {
           ),
         if (['Silver', 'Lower'].contains(r.basis))
           field(
-            'Pure silver · g',
+            'Silver nisab in grams',
             r.silver,
             (s) => r = r.edit({'silver': number(s), 'custom': true}),
             number: true,
             key: 'silver-$resets',
           ),
-        select('Price basis', r.quoteType, [
+        select('Metal price used', r.quoteType, [
           'Spot',
           'Japan retail · tax included',
         ], (v) => change({'quoteType': v})),
         field(
-          'Lunar rate %',
+          'Zakat rate %',
           rate,
           (s) {
             rate = s;
@@ -170,34 +276,58 @@ extension _Settings on _Shell {
           },
           number: true,
           key: 'rate-$resets',
+          help: '2.5 for a lunar year.',
         ),
-        toggle(t.combined, r.combined, (v) => change({'combined': v})),
-        toggle(t.continuous, r.continuous, (v) => change({'continuous': v})),
-        select(t.debts, r.debt, debts, (s) => change({'debt': s})),
         toggle(
-          'Deduct throughout the year',
+          t.combined,
+          r.combined,
+          (v) => change({'combined': v}),
+          sub:
+              'All your savings share one zakat date. When off, each addition has its own date.',
+        ),
+        toggle(
+          t.continuous,
+          r.continuous,
+          (v) => change({'continuous': v}),
+          sub:
+              'Falling below the nisab during the year restarts it. When off, the nisab is checked only at the start and end.',
+        ),
+        select(
+          t.debts,
+          r.debt,
+          debts,
+          (s) => change({'debt': s}),
+          display: debtName,
+        ),
+        toggle(
+          'Count debts all year',
           r.throughout,
           (v) => change({'throughout': v}),
-        ),
-        hint(
-          'A temporary bill may interrupt the year. Turn off to deduct only at assessment.',
+          sub: 'When off, debts are deducted only on the zakat date.',
         ),
         select('Spending order', r.order, methods, (v) => change({'order': v})),
-        select('Price or debt interruption', r.crossing, [
-          'Review',
-          'Restart',
-        ], (v) => change({'crossing': v})),
-        select('Rounding', r.rounding, [
-          'Half up',
-          'Up',
-        ], (v) => change({'rounding': v})),
+        hint('When you spend, this decides which savings are used up first.'),
+        select(
+          'If a price change or a debt puts you below the nisab',
+          r.crossing,
+          const ['Review', 'Restart'],
+          (v) => change({'crossing': v}),
+          display: (v) => tr(v == 'Review' ? 'Ask me' : 'Restart the year'),
+        ),
+        select(
+          'Rounding',
+          r.rounding,
+          const ['Half up', 'Up'],
+          (v) => change({'rounding': v}),
+          display: (v) => tr(v == 'Up' ? 'Always up' : 'To the nearest unit'),
+        ),
         toggle(
-          'Show voluntary round-up',
+          'Suggest rounding up',
           r.offerRoundUp,
           (v) => change({'offerRoundUp': v}),
         ),
         field(
-          'Carry forward previous quote · days',
+          'Days a price stays valid',
           '${r.fresh}',
           (s) => r = r.edit({'fresh': int.tryParse(number(s)) ?? -1}),
           number: true,
@@ -206,7 +336,7 @@ extension _Settings on _Shell {
         heading(t.when),
         ...startFields(r, (v) => u(() => r = v)),
         if (p.ready)
-          day('Effective from', effective, (s) => u(() => effective = s)),
+          day('Apply from', effective, (s) => u(() => effective = s)),
         button(
           t.preview,
           () => guard(() async {
@@ -229,15 +359,23 @@ extension _Settings on _Shell {
     t.prices,
     (_) => [
       hint(
-        'Manual prices take precedence until removed. Carry forward up to ${rules.fresh} days. ECB quotes are for reference. Bullion is manual or CSV.',
+        tr(
+          'Mizan uses the newest price on or before each date. A price older than {0} days counts as out of date. ECB rates are reference rates. Gold and silver prices are entered by hand or imported.',
+          [rules.fresh],
+        ),
       ),
       button(t.quote, quote),
-      for (final x in p.quotes.reversed)
-        row(
-          '1 ${x.asset} = ${x.value} / ${x.divisor} ${x.base}',
-          sub: '${x.date} · ${x.zone} · ${x.source} · ${x.kind}',
-          tap: () => guard(() => undo(x.id)),
-        ),
+      if (p.quotes.isEmpty) hint('No prices yet.'),
+      group([
+        for (final x in p.quotes.reversed)
+          row(
+            priceLabel(x),
+            sub: '${short(x.date)} · ${tr(x.source)}',
+            value: rateText(x),
+            trailing: Icons.delete_outline,
+            tap: () => guard(() => undo(x.id)),
+          ),
+      ]),
     ],
   );
   Future<void> reminders() async {
@@ -245,34 +383,54 @@ extension _Settings on _Shell {
     await page(
       t.reminders,
       (u) => [
-        if (c.id == 'demo') hint('Demo reminders stay inside Mizan.'),
-        if (c.alertsFailed) hint('Check notification permission', warn: true),
+        if (c.id == 'demo') hint('The demo does not send reminders.'),
+        if (c.alertsFailed)
+          hint(
+            'Notifications are turned off for Mizan in your phone settings.',
+            warn: true,
+          ),
         toggle(
           t.reminders,
           draft.notifications,
           (v) => u(() => draft.notifications = v),
         ),
-        toggle(t.monthly, draft.monthly, (v) => u(() => draft.monthly = v)),
+        toggle(
+          t.monthly,
+          draft.monthly,
+          draft.notifications ? (v) => u(() => draft.monthly = v) : null,
+          sub: 'On the first day of each month.',
+        ),
+        heading('Before each zakat date'),
         for (final d in [30, 7, 1, 0])
           toggle(
-            '$d days before',
+            d == 0
+                ? 'On the day'
+                : d == 1
+                ? 'The day before'
+                : tr('{0} days before', [d]),
             draft.leads.contains(d),
-            (v) => u(() {
-              if (v) {
-                draft.leads.add(d);
-              } else {
-                draft.leads.remove(d);
-              }
-            }),
+            draft.notifications
+                ? (v) => u(() {
+                    if (v) {
+                      draft.leads.add(d);
+                    } else {
+                      draft.leads.remove(d);
+                    }
+                  })
+                : null,
           ),
         select(
-          rules.zone,
+          'Reminder time',
           '${draft.hour}',
           List.generate(24, (i) => '$i'),
           (s) => u(() => draft.hour = int.parse(s)),
-          display: (s) => '$s:00',
+          display: (s) => ltr('${s.padLeft(2, "0")}:00'),
         ),
-        hint('Review your zakat · includes card due dates'),
+        hint(
+          tr('Reminders also cover card payment days. Times follow {0}.', [
+            zoneName(rules.zone),
+          ]),
+        ),
         button(
           t.save,
           () => guard(() async {
@@ -280,7 +438,7 @@ extension _Settings on _Shell {
                 c.id != 'demo' &&
                 await c.alerts?.permission() != true) {
               throw const FormatException(
-                'Enable notifications in device settings',
+                'Allow notifications for Mizan in your phone settings first',
               );
             }
             await commit(draft, 'Reminders');
@@ -293,24 +451,45 @@ extension _Settings on _Shell {
   Future<void> sources() => page(
     t.sources,
     (_) => [
-      heading('زكاة المال · Zakat al-mal'),
       hint(
-        'A personal estimate. Presets and translations await qualified review. No certification or endorsement.',
+        'Mizan gives a personal estimate, not a religious ruling. It is not certified or endorsed by any authority. Ask a scholar you trust about your own case.',
       ),
-      heading('النصاب · Nisab'),
+      heading('Zakat al-mal · زكاة المال'),
       hint(
-        'Gold 85 g or silver 595 g. The threshold is a test, never an allowance. UAE Awqaf Services Guide p. 47.',
+        'The yearly zakat on savings: 2.5% of eligible wealth that you have held for a full lunar year.',
       ),
-      heading('الحول · Hawl'),
+      heading('Nisab · النصاب'),
       hint(
-        'A lunar year. Maliki salary additions follow Islamweb 246004. Compare Ibn Rushd 5238, Ibn Qudamah 1389 and Islamweb 429106. Hanafi start and end checks follow SeekersGuidance. Renewal and late payments follow Islamweb 169659 and 443035.',
+        'The least wealth on which zakat is due. Mizan uses 85 g of gold unless you choose otherwise (UAE Awqaf Services Guide, p. 47). Many fiqh councils advise the lower of gold and 595 g of silver for cash (Islamweb fatwa 429106). Hanafi texts weigh it as 87.48 g of gold and 612.36 g of silver. Once you reach the nisab, zakat is due on all of it, not only on the part above.',
       ),
-      heading('الديون · Debt'),
+      heading('Hawl · الحول'),
       hint(
-        'Compare Islamweb 119873 and Al-Maqased section 12. Newest-first reservations and price review are bookkeeping conventions. Interest is tracked separately following NZF.',
+        'One lunar year of ownership. Maliki, Shafi‘i and Hanbali scholars give each new addition, such as a salary, its own year (Islamweb fatwa 246004; Ibn Qudamah, al-Mughni, Book of Zakat). Hanafi scholars add it to the year already running and check the nisab at its start and end (SeekersGuidance). Zakat is due again each year on savings you still hold, and paying late does not move the date (Islamweb fatwas 169659 and 443035).',
       ),
-      hint('Full references · Mizan v1 · pending review'),
-      for (final s in schools) row(s, sub: describe(rules.preset(s))),
+      heading('Debts · الديون'),
+      hint(
+        'Scholars differ on whether a debt reduces zakatable wealth (Islamweb fatwa 119873; Al-Maqased, section 12). The Maliki rule deducts a debt only when other assets do not cover it. The Hanafi and Hanbali presets deduct what you owe. The later Shafi‘i view deducts nothing.',
+      ),
+      heading('Interest · الفوائد الربوية'),
+      hint(
+        'Bank interest is tracked separately and left out of your zakatable wealth. It should be given away to charity (National Zakat Foundation). Mizan does not count that as a zakat payment.',
+      ),
+      heading('Hijri calendar'),
+      hint(
+        'Dates follow the Umm al-Qura calendar as tabulated by R.H. van Gent. Dates after 1450 AH are projections and can differ by a day from the official announcement. Adjust the calendar if your local moon sighting differs.',
+      ),
+      heading('Bookkeeping choices'),
+      hint(
+        'Which savings a purchase uses up first, how prices are chosen and how amounts are rounded are practical conventions of this app, not religious rules. You can change them under Calculation rules.',
+      ),
+      group([
+        for (final s in schools.where((s) => s != 'Custom'))
+          row(
+            s,
+            sub:
+                '${describe(rules.preset(s))} · ${nisabName(rules.preset(s).basis, rules.preset(s))}',
+          ),
+      ]),
     ],
   );
 }

@@ -45,6 +45,8 @@ class Report {
       breaks = <String>[];
   final gaps = <String>{};
   final applied = <String, Q>{};
+
+  /// Balance after each entry, keyed by entry and account.
   final running = <String, Q>{};
   String start = '';
   Q paid(Assessment a) => applied[a.id] ?? zero;
@@ -81,9 +83,11 @@ class Prices {
           (metals.contains(asset) && x.kind != r.quoteType)) {
         continue;
       }
+      // The newest price wins. On the same day a typed price beats a
+      // fetched one.
       if (chosen == null ||
-          (x.manual && !chosen.manual) ||
-          x.manual == chosen.manual && !before(x.date, chosen.date)) {
+          before(chosen.date, x.date) ||
+          x.date == chosen.date && (x.manual || !chosen.manual)) {
         chosen = x;
       }
     }
@@ -159,7 +163,15 @@ Report evaluate(Profile profile, String asOf, {LunarCalendar? calendar}) {
       if (e.type == 'Zakat payment' && e.source == 'Linked') e.tags,
   };
   bool paying(Entry e) => e.type == 'Zakat payment' || linked.contains(e.id);
-  final checks = active.where((e) => e.type == 'Confirm').toList();
+  // Accepting day 29 settles the date only. It says nothing about prices.
+  final checks = active
+      .where((e) => e.type == 'Confirm' && e.note != 'Day 29')
+      .toList();
+  final accepted = {
+    for (final e in active)
+      if (e.type == 'Confirm' && e.note == 'Day 29') e.period,
+  };
+  final kinds = {for (final e in active) e.id: e.type};
   bool confirmed(String d) => checks.any(
     (e) =>
         !before(d, e.period) && !before(e.until.isEmpty ? e.date : e.until, d),
@@ -182,13 +194,13 @@ Report evaluate(Profile profile, String asOf, {LunarCalendar? calendar}) {
     schedule(r.anchor);
     for (final x in prices.quotes) {
       schedule(x.date);
-      schedule(shift(x.date, r.fresh + 1));
     }
   }
   String pool = '', common = '', firstGap = '';
   int commonYear = 1;
   final issues = report.gaps;
   void gap(String d, String message) {
+    if (message.startsWith('Confirm day 29') && accepted.contains(d)) return;
     if (confirmed(d) &&
         !message.startsWith('Opening balance') &&
         !message.startsWith('Anniversary') &&
@@ -312,7 +324,15 @@ Report evaluate(Profile profile, String asOf, {LunarCalendar? calendar}) {
     }
 
     if (a.debt) {
-      final k = billKey(e);
+      // A card has monthly bills. A loan is one amount that each entry
+      // raises or lowers, and spending not billed yet is its own line.
+      final loan = a.kind != 'Card', pending = '$id/unbilled';
+      final reduces = e.type == 'Settlement' || e.type == 'Refund';
+      final k = e.type == 'Unbilled total'
+          ? pending
+          : loan && e.link.isEmpty && !reduces
+          ? '$id/${e.id}'
+          : billKey(e);
       if (!e.deduct) nonDeduct.add(k);
       if (e.type == 'External cover') {
         cover[id] = v;
@@ -320,9 +340,13 @@ Report evaluate(Profile profile, String asOf, {LunarCalendar? calendar}) {
       }
       if (e.type == 'Settlement' || e.type == 'Refund') {
         var left = v;
-        for (final bill in report.bills.keys.where(
-          (s) => s.startsWith('$id/') && (e.link.isEmpty || k == s),
-        )) {
+        final open = report.bills.keys
+            .where((s) => s.startsWith('$id/') && (e.link.isEmpty || k == s))
+            .toList();
+        for (final bill in [
+          ...open.where((s) => s != pending),
+          ...open.where((s) => s == pending),
+        ]) {
           final used = minQ(left, positive(report.bills[bill]!));
           settled[bill] = (settled[bill] ?? zero) + used;
           report.bills[bill] = report.bills[bill]! - used;
@@ -349,8 +373,15 @@ Report evaluate(Profile profile, String asOf, {LunarCalendar? calendar}) {
           );
         }
       } else {
-        if (e.type == 'Card bill' || e.type == 'Unbilled total') {
+        if (e.type == 'Unbilled total') {
           statements[k] = v;
+          settled.remove(k);
+        } else if (e.type == 'Card bill' && !loan) {
+          statements[k] = v;
+          // A statement takes over the spending that was not billed before.
+          statements.remove(pending);
+          settled.remove(pending);
+          report.bills.remove(pending);
         } else {
           charges[k] = (charges[k] ?? zero) + v;
         }
@@ -415,7 +446,10 @@ Report evaluate(Profile profile, String asOf, {LunarCalendar? calendar}) {
           add(id, zero);
       }
     }
-    report.running[e.id] = cash[id] ?? zero;
+    report.running['${e.id}/$id'] = cash[id] ?? zero;
+    if (accounts.containsKey(e.to)) {
+      report.running['${e.id}/${e.to}'] = cash[e.to] ?? zero;
+    }
     if (e.expected.isNotEmpty && cash[id] != native(e.expected, a.unit)) {
       gap(e.date, 'Closing balance mismatch · ${a.name}');
     }
@@ -528,36 +562,54 @@ Report evaluate(Profile profile, String asOf, {LunarCalendar? calendar}) {
     final live = lots.where(
       (l) => l.left > zero && !accounts[l.account]!.excluded,
     );
-    bool valid =
-        p.threshold != null &&
-        !p.missing.any((s) => !s.contains('stale')) &&
-        (p.missing.isEmpty || confirmed(d));
-    if (live.isNotEmpty &&
-        p.missing.isNotEmpty &&
-        (pool.isNotEmpty || d == asOf || changes.isNotEmpty) &&
-        !confirmed(d)) {
-      gap(d, p.missing.first);
-    }
+    // A price can be missing, or merely old. An old price is good enough to
+    // follow the year from day to day, but not to start it, to close it or to
+    // show today's figures.
+    final known =
+        p.threshold != null && !p.missing.any((s) => !s.contains('stale'));
+    final valid = known && (p.missing.isEmpty || confirmed(d));
     final lockedAnchor = r.anchor.isNotEmpty && usedAnchor != r.anchor;
     final mature = live.any((l) => l.next == d);
     final eligible =
         (r.throughout || mature ? p.net : p.assets) >= (p.threshold ?? zero);
+    final starting =
+        pool.isEmpty && !lockedAnchor && eligible && !before(d, r.start);
+    if (live.isNotEmpty &&
+        p.missing.isNotEmpty &&
+        (known
+            ? d == asOf || mature || starting
+            : pool.isNotEmpty || d == asOf || changes.isNotEmpty)) {
+      gap(
+        d,
+        p.missing.firstWhere(
+          (s) => !s.contains('stale'),
+          orElse: () => p.missing.first,
+        ),
+      );
+    }
     if (r.uncertain && live.isNotEmpty) {
       gap(r.anchor.isEmpty ? d : r.anchor, 'Confirm starting date');
     }
-    if (valid &&
+    if ((mature ? valid : known) &&
         pool.isNotEmpty &&
         (!eligible && (r.continuous || mature) || p.assets == zero)) {
+      // Only what moved the balances counts: a payment or a note recorded
+      // that day does not explain a drop below the nisab.
+      final ledger = changes
+          .where((e) => accounts.containsKey(e.account) && !paying(e))
+          .toList();
+      // When the nisab is checked only at the year's end, falling short then
+      // simply means that nothing is due. There is nothing to ask.
       final disputed =
-          changes.isEmpty ||
-          changes.any((e) => accounts[e.account]?.debt == true);
+          r.continuous &&
+          (ledger.isEmpty || ledger.any((e) => accounts[e.account]!.debt));
       if (disputed &&
           decisions[d] == null &&
           r.crossing == 'Review' &&
           p.assets > zero) {
         gap(
           d,
-          'Possible interruption · ${changes.isEmpty ? 'price change' : changes.first.type} · ${compact(p.margin!)} ${r.base}',
+          'Possible interruption · ${ledger.isEmpty ? 'price change' : ledger.first.type} · ${compact(p.margin!)} ${r.base}',
         );
       } else if (decisions[d] != 'Keep' || p.assets == zero) {
         reset(d);
@@ -573,9 +625,7 @@ Report evaluate(Profile profile, String asOf, {LunarCalendar? calendar}) {
     void plan(Lot l) {
       final b = cal.anniversary(l.anchor, l.year, r);
       l.next = b.date;
-      if (b.review && !confirmed(b.date)) {
-        gap(b.date, 'Confirm day 29 in place of 30');
-      }
+      if (b.review) gap(b.date, 'Confirm day 29 in place of 30');
       if (before(d, l.next)) schedule(l.next);
     }
 
@@ -584,7 +634,7 @@ Report evaluate(Profile profile, String asOf, {LunarCalendar? calendar}) {
       usedAnchor = r.anchor;
       common = r.anchor;
       commonYear = 0;
-      var next = common;
+      var next = cal.overrides['$common/0'] ?? common;
       while (before(next, d)) {
         final boundary = cal.anniversary(common, ++commonYear, r);
         next = boundary.date;
@@ -595,7 +645,7 @@ Report evaluate(Profile profile, String asOf, {LunarCalendar? calendar}) {
       if (commonYear > 0) {
         gap(r.anchor, 'Known anniversary predates recorded balances');
       }
-      if (valid && !eligible) gap(d, 'Locked anniversary conflicts with nisab');
+      if (known && !eligible) gap(d, 'Locked anniversary conflicts with nisab');
       for (final l in live) {
         l.anchor = common;
         l.year = commonYear;
@@ -633,16 +683,33 @@ Report evaluate(Profile profile, String asOf, {LunarCalendar? calendar}) {
       }
       for (final l in live) {
         if (l.next.isEmpty || r.combined && previous?.combined == false) {
+          // While a zakat date the person gave is still ahead, what they
+          // already held is due on it. Money earned since has its own year.
+          final early = before(l.acquired, pool),
+              ahead = early && pool == r.anchor && before(d, pool),
+              held = const [
+                'Opening balance',
+                'Balance check',
+              ].contains(kinds[l.origin]);
           l.anchor = r.combined
               ? common
-              : (before(l.acquired, pool) ? pool : l.acquired);
-          l.year = r.combined ? commonYear : 1;
+              : early && (!ahead || held)
+              ? pool
+              : l.acquired;
+          l.year = r.combined
+              ? commonYear
+              : ahead && held
+              ? 0
+              : 1;
           plan(l);
         }
       }
       final due = live.where((l) => l.next == d).toList();
       if (due.isNotEmpty) {
-        if (!p.met || !valid) gap(d, 'Anniversary needs a verified valuation');
+        // Reached only when a check-in hid the missing price itself.
+        if (!valid && confirmed(d)) {
+          gap(d, 'Anniversary needs a verified valuation');
+        }
         final portion = due.fold(zero, (s, l) => s + l.available);
         final amount = rounded(portion * q(r.rate), r.base, r.rounding);
         if (valid &&
@@ -699,9 +766,12 @@ Report evaluate(Profile profile, String asOf, {LunarCalendar? calendar}) {
         if (e.account.isNotEmpty && e.source != 'Linked') apply(e, r);
       }
       p = value(d, r);
+      // Only a payment that itself takes the savings below the nisab
+      // restarts the year. A day that was already short is handled above.
       if (p.assets == zero ||
           r.continuous &&
-              valid &&
+              known &&
+              eligible &&
               (r.throughout ? p.net : p.assets) < p.threshold!) {
         reset(d);
       }
@@ -712,7 +782,9 @@ Report evaluate(Profile profile, String asOf, {LunarCalendar? calendar}) {
   }
   report.start = pool;
   final r = profile.at(asOf);
-  for (final l in lots.where((l) => l.left > zero && l.next.isNotEmpty)) {
+  for (final l in lots.where(
+    (l) => l.left > zero && l.next.isNotEmpty && !accounts[l.account]!.excluded,
+  )) {
     report.reviews.update(
       l.next,
       (v) => v + l.available,
@@ -722,16 +794,35 @@ Report evaluate(Profile profile, String asOf, {LunarCalendar? calendar}) {
   report.reviews.updateAll(
     (k, v) => rounded(v * q(r.rate), r.base, r.rounding),
   );
+  for (final e in active.where(
+    (e) => e.type == 'Zakat payment' || e.type == 'Allocate',
+  )) {
+    if (e.type == 'Allocate' &&
+        !active.any((x) => x.type == 'Zakat payment' && x.id == e.tags)) {
+      continue;
+    }
+    if (e.link.isNotEmpty) {
+      report.applied.update(
+        e.link,
+        (x) => x + q(e.credit),
+        ifAbsent: () => q(e.credit),
+      );
+    }
+  }
   // Do not re-bill moved portions when a historic edit changes the day.
   // Hold conflicting proposed lines for review alongside their locked receipt.
   Set<String> origins(Assessment a) => (jsonDecode(a.detail)['lots'] as List)
       .map((l) => jsonEncode([l['id'], l['cycle'] ?? 0]))
       .toSet();
-  for (final locked in profile.locked.where((a) => !before(asOf, a.date))) {
+  // A receipt is fixed once a payment counts towards it. Until then it is
+  // worked out again from the journal, so a correction simply takes effect.
+  final fixed = profile.locked
+      .where((a) => !before(asOf, a.date) && report.applied.containsKey(a.id))
+      .toList();
+  for (final locked in fixed) {
     final keys = origins(locked);
     report.assessments.removeWhere((item) {
-      if (item.date == locked.date ||
-          profile.locked.any((a) => a.id == item.id)) {
+      if (item.date == locked.date || fixed.any((a) => a.id == item.id)) {
         return false;
       }
       if (origins(item).intersection(keys).isEmpty) return false;
@@ -755,20 +846,5 @@ Report evaluate(Profile profile, String asOf, {LunarCalendar? calendar}) {
     report.assessments.add(locked);
   }
   report.assessments.sort((a, b) => a.date.compareTo(b.date));
-  for (final e in active.where(
-    (e) => e.type == 'Zakat payment' || e.type == 'Allocate',
-  )) {
-    if (e.type == 'Allocate' &&
-        !active.any((x) => x.type == 'Zakat payment' && x.id == e.tags)) {
-      continue;
-    }
-    if (e.link.isNotEmpty) {
-      report.applied.update(
-        e.link,
-        (x) => x + q(e.credit),
-        ifAbsent: () => q(e.credit),
-      );
-    }
-  }
   return report;
 }
