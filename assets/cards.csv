@@ -1,0 +1,3 @@
+card,period_start,period_end,principal,currency,actual_debit_date,bill_id
+PayPay,2026-11-01,2026-11-30,80000,JPY,2026-12-28,bill001
+Rakuten,2026-11-01,2026-11-30,20000,JPY,2026-12-28,bill002

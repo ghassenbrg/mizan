@@ -1,0 +1,6 @@
+date,account,currency,amount,balance,description,event_id,link_id
+2026-10-31,Main,JPY,500000,500000,Opening,bank001,
+2026-11-25,Main,JPY,300000,800000,給与,bank002,
+2026-12-25,Main,JPY,300000,1100000,給与,bank003,
+2026-12-28,Main,JPY,-80000,1020000,PAYPAYカード,bank004,bill001
+2026-12-28,Main,JPY,-20000,1000000,ラクテンカード,bank005,bill002
